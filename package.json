@@ -1,5 +1,5 @@
 {
-  "name": "@littleplus/dsh-review-tune",
+  "name": "dsh-review-tune",
   "version": "0.1.0",
   "description": "Choose the model and reasoning effort used by DSH Auto review and /compact, plus a regex whitelist that skips review for matching shell commands.",
   "license": "MIT",

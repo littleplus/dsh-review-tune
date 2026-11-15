@@ -14,7 +14,7 @@
 ## 安装
 
 ```bash
-dsh plugin --profile desktop add ./dsh-review-tune
+dsh plugin --profile desktop add dsh-review-tune
 ```
 
 装好后左侧栏出现「审查与压缩模型」图标。

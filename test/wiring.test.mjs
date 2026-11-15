@@ -164,7 +164,7 @@ test('客户端描述符与宿主 MANIFEST 完全一致', async () => {
     Fragment: 'fragment',
   }
   await import('../client.js')
-  assert.equal(loaded.id, '@littleplus/dsh-review-tune')
+  assert.equal(loaded.id, 'dsh-review-tune')
 
   const plugin = loaded.factory(() => reactStub)
   assert.deepEqual(plugin.inject, ['slots', 'locale', 'remote'])

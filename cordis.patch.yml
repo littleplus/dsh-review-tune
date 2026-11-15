@@ -17,4 +17,4 @@
 #         reasoningEffort: medium
 - insert:
     - id: review-tune
-      name: '@littleplus/dsh-review-tune'
+      name: 'dsh-review-tune'

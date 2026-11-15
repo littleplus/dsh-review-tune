@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Review tune",
+    "description": "Choose the model and reasoning effort used by Auto review and /compact, plus a regex whitelist that skips the review request for matching shell commands."
+  }
+}

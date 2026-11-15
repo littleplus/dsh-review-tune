@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "审查与压缩模型",
+    "description": "为 Auto review 与 /compact 指定模型和思考强度，并可用正则白名单让命中的 shell 命令跳过评审请求。"
+  }
+}

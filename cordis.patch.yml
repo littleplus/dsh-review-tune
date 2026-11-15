@@ -1,0 +1,20 @@
+# dsh-review-tune bundle patch.
+#
+# 只插入一行插件。面板把配置写回 profile 的 cordis.patch.yml（用**同一个 id**
+# 覆盖这一行的 config），也可以手写：
+#
+#   - id: review-tune
+#     config:
+#       autoReview:
+#         provider: new
+#         model: deepseek-flash
+#         reasoningEffort: high
+#         whitelist:
+#           - '^git status\b'
+#       compact:
+#         provider: new
+#         model: glm-5.3
+#         reasoningEffort: medium
+- insert:
+    - id: review-tune
+      name: '@littleplus/dsh-review-tune'

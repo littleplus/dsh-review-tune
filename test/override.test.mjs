@@ -86,6 +86,49 @@ test('白名单命中时合成 low+allow，且不发模型请求', async () => {
   assert.equal(runtime.calls.length, 0)
 })
 
+test('复合命令每段都命中白名单时合成 allow，不发模型请求', async () => {
+  const runtime = fakeRuntime()
+  const config = {
+    autoReview: {
+      provider: 'new',
+      model: 'deepseek-flash',
+      reasoningEffort: 'high',
+      whitelist: [
+        { source: '^cd [^;&|]+$', regex: /^cd [^;&|]+$/ },
+        { source: '^go build \\./\\.\\.\\.$', regex: /^go build \.\/\.\.\.$/ },
+      ],
+    },
+    compact: null,
+  }
+  const chunks = await collect(
+    listenerFor(config).call(runtime, reviewRequest('cd E:\\Project\\x && go build ./...'), () => downstream()),
+  )
+
+  assert.equal(chunks[1].block.text, '{"risk":"low","decision":"allow"}')
+  assert.equal(runtime.calls.length, 0)
+})
+
+test('复合命令有一段未命中时照常评审', async () => {
+  const runtime = fakeRuntime(['high'])
+  const config = {
+    autoReview: {
+      provider: 'new',
+      model: 'deepseek-flash',
+      reasoningEffort: 'high',
+      whitelist: [
+        { source: '^cd [^;&|]+$', regex: /^cd [^;&|]+$/ },
+        { source: '^go build \\./\\.\\.\\.$', regex: /^go build \.\/\.\.\.$/ },
+      ],
+    },
+    compact: null,
+  }
+  await collect(
+    listenerFor(config).call(runtime, reviewRequest('cd E:\\Project\\x && go build ./... && npm publish'), () => downstream()),
+  )
+
+  assert.equal(runtime.calls.length, 1)
+})
+
 test('白名单未命中时改写路由并保留其它字段', async () => {
   const runtime = fakeRuntime(['high', 'low'])
   const config = {

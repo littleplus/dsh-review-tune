@@ -8,9 +8,11 @@ import { MANIFEST, NAMESPACE } from '../lib/panel-service.js'
 function hostContext() {
   const listeners = {}
   const provided = {}
+  const warnings = []
   return {
     listeners,
     provided,
+    warnings,
     ctx: {
       // 真实宿主里 `inject = ['llm']` 会把它注入到 ctx.llm。
       llm: {
@@ -18,7 +20,7 @@ function hostContext() {
         listModels: async () => [],
         resolveModelInfo: async () => ({}),
       },
-      get: (name) => (name === 'logger' ? { warn() {} } : undefined),
+      get: (name) => (name === 'logger' ? { warn: (message) => warnings.push(message) } : undefined),
       on: (name, listener) => {
         listeners[name] = listener
         return () => {}
@@ -49,6 +51,15 @@ test('宿主 apply 注册 llm/stream 监听器与面板服务', () => {
   }
   assert.equal(service.typertRemote.service, service)
   assert.equal(service.typertRemote.serviceKey, NAMESPACE)
+})
+
+test('白名单里含分隔符的旧规则在加载时 warn', () => {
+  const { ctx, warnings } = hostContext()
+  hostApply(ctx, { autoReview: { provider: 'new', model: 'deepseek-flash', whitelist: ['^cd x && go build$'] } })
+
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /按子命令匹配后不会再生效/)
+  assert.match(warnings[0], /\^cd x && go build\$/)
 })
 
 test('没有 configEditor 时面板读写给出明确错误', async () => {

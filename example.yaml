@@ -1,0 +1,572 @@
+- cmd:
+    - cd
+    - Set-Location
+    - pwd
+    - Get-Location
+  args:
+    min: 0
+    max: 1
+    allow: /^[^;&|<>]+$/
+- cmd:
+    - Get-ChildItem
+    - gci
+    - ls
+    - dir
+  shell: powershell
+  flags:
+    -Force: true
+    -Recurse: true
+    -File: true
+    -Directory: true
+    -Name: true
+    -Depth: /^\d+$/
+    -Path: /^[^;&|<>]+$/
+    -LiteralPath: /^[^;&|<>]+$/
+    -Filter: /^[^;&|<>]+$/
+    -Include: /^[^;&|<>]+$/
+    -Exclude: /^[^;&|<>]+$/
+    -ErrorAction:
+      - SilentlyContinue
+      - Continue
+      - Ignore
+      - Stop
+  args:
+    min: 0
+    max: 16
+    allow: /^[^;&|<>]+$/
+- cmd:
+    - Get-Content
+    - gc
+    - cat
+  shell: powershell
+  flags:
+    -Raw: true
+    -Path: /^[^;&|<>]+$/
+    -LiteralPath: /^[^;&|<>]+$/
+    -TotalCount: /^\d+$/
+    -Head: /^\d+$/
+    -Tail: /^\d+$/
+    -First: /^\d+$/
+    -Last: /^\d+$/
+    -Encoding:
+      - utf8
+      - utf8NoBOM
+      - ascii
+      - unicode
+      - default
+    -ErrorAction:
+      - SilentlyContinue
+      - Continue
+      - Ignore
+      - Stop
+  args:
+    min: 0
+    max: 8
+    allow: /^[^;&|<>]+$/
+- cmd:
+    - Get-Item
+    - gi
+    - Test-Path
+    - Get-Command
+    - gcm
+  shell: powershell
+  flags:
+    -Force: true
+    -Path: /^[^;&|<>]+$/
+    -LiteralPath: /^[^;&|<>]+$/
+    -PathType:
+      - Any
+      - Container
+      - Leaf
+    -ErrorAction:
+      - SilentlyContinue
+      - Continue
+      - Ignore
+      - Stop
+  args:
+    min: 0
+    max: 16
+    allow: /^[^;&|<>]+$/
+- cmd:
+    - Select-Object
+    - select
+  shell: powershell
+  env:
+    CGO_ENABLED:
+      - "0"
+      - "1"
+    GOOS:
+      - linux
+      - windows
+      - darwin
+    GOARCH:
+      - amd64
+      - arm64
+      - "386"
+  flags:
+    -First: /^\d+$/
+    -Last: /^\d+$/
+    -Skip: /^\d+$/
+    -SkipLast: /^\d+$/
+    -Unique: true
+    -Property: /^[A-Za-z0-9_.*,-]+$/
+    -ExpandProperty: /^[A-Za-z0-9_.-]+$/
+  args:
+    min: 0
+    max: 16
+    allow: /^[A-Za-z0-9_.*,-]+$/
+- cmd:
+    - Select-String
+    - sls
+  shell: powershell
+  env:
+    CGO_ENABLED:
+      - "0"
+      - "1"
+    GOOS:
+      - linux
+      - windows
+      - darwin
+    GOARCH:
+      - amd64
+      - arm64
+      - "386"
+  flags:
+    -Path: /^[^;&|<>]+$/
+    -LiteralPath: /^[^;&|<>]+$/
+    -Pattern: /^[^\r\n]+$/
+    -SimpleMatch: true
+    -CaseSensitive: true
+    -Quiet: true
+    -List: true
+    -AllMatches: true
+    -Recurse: true
+    -Include: /^[^;&|<>]+$/
+    -Exclude: /^[^;&|<>]+$/
+    -Context: /^\d+(?:,\d+)?$/
+    -ErrorAction:
+      - SilentlyContinue
+      - Continue
+      - Ignore
+      - Stop
+  args:
+    min: 0
+    max: 16
+    allow: /^[^\r\n]+$/
+- cmd:
+    - Measure-Object
+    - measure
+    - Sort-Object
+    - sort
+  shell: powershell
+  env:
+    CGO_ENABLED:
+      - "0"
+      - "1"
+    GOOS:
+      - linux
+      - windows
+      - darwin
+    GOARCH:
+      - amd64
+      - arm64
+      - "386"
+  flags:
+    -Line: true
+    -Word: true
+    -Character: true
+    -Descending: true
+    -Unique: true
+    -Property: /^[A-Za-z0-9_.,-]+$/
+  args:
+    min: 0
+    max: 8
+    allow: /^[A-Za-z0-9_.,-]+$/
+- cmd:
+    - Write-Host
+    - Write-Output
+    - echo
+  shell: powershell
+  env:
+    CGO_ENABLED:
+      - "0"
+      - "1"
+    GOOS:
+      - linux
+      - windows
+      - darwin
+    GOARCH:
+      - amd64
+      - arm64
+      - "386"
+  flags:
+    ---: true
+    ---grep---: true
+    --: true
+  args:
+    min: 0
+    max: 16
+    allow: /^[^\r\n]+$/
+- cmd:
+    - ls
+    - cat
+    - head
+    - tail
+    - wc
+    - grep
+    - rg
+  shell: posix
+  flags:
+    -l: true
+    -a: true
+    -la: true
+    -al: true
+    -h: true
+    -n:
+      - true
+      - /^\d+$/
+    -c:
+      - true
+      - /^\d+$/
+    -i: true
+    -E: true
+    -F: true
+    -r: true
+    -R: true
+    -v: true
+    --files: true
+    --hidden: true
+    --: true
+  args:
+    min: 0
+    max: 16
+    allow: /^[^\r\n]+$/
+- cmd: git
+  sub: status
+  flags:
+    -C: /^[^;&|<>]+$/
+    -s: true
+    --short: true
+    -b: true
+    --branch: true
+    --porcelain:
+      - true
+      - v1
+      - v2
+    -u:
+      - true
+      - no
+      - normal
+      - all
+    --: true
+  args:
+    min: 0
+    max: 16
+    allow: /^[^;&|<>]+$/
+- cmd: git
+  sub: log
+  flags:
+    -C: /^[^;&|<>]+$/
+    -n: /^\d+$/
+    --oneline: true
+    --stat: true
+    --graph: true
+    --all: true
+    --decorate: true
+    --pretty: /^[A-Za-z0-9_:% ,.-]+$/
+    --format: /^[A-Za-z0-9_:% ,.-]+$/
+    --since: /^[A-Za-z0-9_ :.-]+$/
+    --until: /^[A-Za-z0-9_ :.-]+$/
+    --: true
+  args:
+    min: 0
+    max: 16
+    allow: /^[^;&|<>]+$/
+- cmd: git
+  sub: diff
+  flags:
+    -C: /^[^;&|<>]+$/
+    --stat: true
+    --numstat: true
+    --shortstat: true
+    --name-only: true
+    --name-status: true
+    --cached: true
+    --staged: true
+    -U: /^\d+$/
+    --unified: /^\d+$/
+    --: true
+  args:
+    min: 0
+    max: 16
+    allow: /^[^;&|<>]+$/
+- cmd: git
+  sub: show
+  flags:
+    -C: /^[^;&|<>]+$/
+    --stat: true
+    --name-only: true
+    --name-status: true
+    --oneline: true
+    --: true
+  args:
+    min: 0
+    max: 16
+    allow: /^[^;&|<>]+$/
+- cmd: git
+  sub: branch
+  flags:
+    -C: /^[^;&|<>]+$/
+    -a: true
+    --all: true
+    -r: true
+    --remotes: true
+    -v: true
+    -vv: true
+    --show-current: true
+    --list: true
+- cmd: git
+  sub: rev-parse
+  flags:
+    -C: /^[^;&|<>]+$/
+    --abbrev-ref: true
+    --short: true
+    --show-toplevel: true
+    --is-inside-work-tree: true
+  args:
+    min: 0
+    max: 4
+    allow: /^[A-Za-z0-9_./@^~-]+$/
+- cmd: go
+  sub: version
+  flags:
+    -m: true
+    -v: true
+  args:
+    min: 0
+    max: 4
+    allow: /^[^;&|<>]+$/
+- cmd: go
+  sub: env
+  flags:
+    -json: true
+  args:
+    min: 0
+    max: 16
+    allow: /^[A-Z0-9_]+$/
+- cmd: go
+  sub: list
+  env:
+    CGO_ENABLED:
+      - "0"
+      - "1"
+    GOOS:
+      - linux
+      - windows
+      - darwin
+    GOARCH:
+      - amd64
+      - arm64
+      - "386"
+  flags:
+    -m: true
+    -json: true
+    -deps: true
+    -u: true
+    -f: /^[A-Za-z0-9_.{}()| ,:/-]+$/
+  args:
+    min: 0
+    max: 16
+    allow: /^[^;&|<>]+$/
+- cmd: go
+  sub: build
+  env:
+    CGO_ENABLED:
+      - "0"
+      - "1"
+    GOOS:
+      - linux
+      - windows
+      - darwin
+    GOARCH:
+      - amd64
+      - arm64
+      - "386"
+  flags:
+    -v: true
+    -n: true
+    -x: true
+    -a: true
+    -race: true
+    -trimpath: true
+    -work: true
+    -tags: /^[A-Za-z0-9_, .-]+$/
+    -mod:
+      - readonly
+      - vendor
+      - mod
+    -p: /^\d+$/
+  args:
+    min: 0
+    max: 16
+    allow: /^\.{1,2}(?:\/[A-Za-z0-9_.-]+)*(?:\/\.\.\.)?$|^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*(?:\/\.\.\.)?$/
+- cmd: go
+  sub: vet
+  env:
+    CGO_ENABLED:
+      - "0"
+      - "1"
+    GOOS:
+      - linux
+      - windows
+      - darwin
+    GOARCH:
+      - amd64
+      - arm64
+      - "386"
+  flags:
+    -v: true
+    -n: true
+    -x: true
+    -json: true
+    -tags: /^[A-Za-z0-9_, .-]+$/
+    -mod:
+      - readonly
+      - vendor
+      - mod
+  args:
+    min: 0
+    max: 16
+    allow: /^\.{1,2}(?:\/[A-Za-z0-9_.-]+)*(?:\/\.\.\.)?$|^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*(?:\/\.\.\.)?$/
+- cmd: go
+  sub: test
+  env:
+    CGO_ENABLED:
+      - "0"
+      - "1"
+    GOOS:
+      - linux
+      - windows
+      - darwin
+    GOARCH:
+      - amd64
+      - arm64
+      - "386"
+  flags:
+    -v: true
+    -race: true
+    -short: true
+    -failfast: true
+    -json: true
+    -cover: true
+    -count: /^\d+$/
+    -run: /^[A-Za-z0-9_/^$.*+|?()-]+$/
+    -skip: /^[A-Za-z0-9_/^$.*+|?()-]+$/
+    -bench: /^[A-Za-z0-9_/^$.*+|?()-]+$/
+    -benchmem: true
+    -benchtime: /^[0-9]+(?:ns|us|ms|s|m|x)$/
+    -timeout: /^[0-9]+(?:ms|s|m|h)$/
+    -parallel: /^\d+$/
+    -p: /^\d+$/
+    -tags: /^[A-Za-z0-9_, .-]+$/
+    -mod:
+      - readonly
+      - vendor
+      - mod
+  args:
+    min: 0
+    max: 16
+    allow: /^\.{1,2}(?:\/[A-Za-z0-9_.-]+)*(?:\/\.\.\.)?$|^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*(?:\/\.\.\.)?$/
+- cmd: gofmt
+  flags:
+    -l: true
+    -d: true
+    -s: true
+  args:
+    min: 1
+    max: 16
+    allow: /^[^;&|<>]+$/
+- cmd:
+    - node
+    - npm
+    - pnpm
+    - yarn
+  flags:
+    -v: true
+    --version: true
+- cmd: node
+  flags:
+    --test: true
+    --check: true
+  args:
+    min: 1
+    max: 16
+    allow: /^[A-Za-z0-9_.\/\\-]+\.(?:m?js|cjs)$/
+- cmd:
+    - npm
+    - pnpm
+  sub: test
+  flags:
+    --silent: true
+    --: true
+  args:
+    min: 0
+    max: 8
+    allow: /^[A-Za-z0-9_.\/\\-]+$/
+- cmd:
+    - npm
+    - pnpm
+  sub: run
+  flags:
+    --silent: true
+    --: true
+  args:
+    min: 1
+    max: 1
+    allow:
+      - build
+      - test
+      - lint
+      - typecheck
+      - check
+      - type-check
+      - format:check
+- cmd:
+    - npx
+    - pnpm
+  sub: tsc
+  flags:
+    --noEmit: true
+    --pretty:
+      - true
+      - "true"
+      - "false"
+    -p: /^[A-Za-z0-9_.\/\\-]+\.json$/
+    --project: /^[A-Za-z0-9_.\/\\-]+\.json$/
+    -b: true
+- cmd:
+    - npx
+    - pnpm
+  sub: vitest
+  flags:
+    --run: true
+    --reporter:
+      - default
+      - verbose
+      - dot
+      - basic
+  args:
+    min: 0
+    max: 8
+    allow:
+      - run
+      - /^[A-Za-z0-9_.\/\\-]+$/
+- cmd: tsc
+  flags:
+    --noEmit: true
+    --pretty:
+      - true
+      - "true"
+      - "false"
+    -p: /^[A-Za-z0-9_.\/\\-]+\.json$/
+    --project: /^[A-Za-z0-9_.\/\\-]+\.json$/

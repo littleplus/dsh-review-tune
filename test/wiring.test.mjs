@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { apply as hostApply } from '../index.js'
-import { MANIFEST, NAMESPACE } from '../lib/panel-service.js'
+import { MANIFEST, NAMESPACE, formatWhitelistYaml, parseWhitelistYaml } from '../lib/panel-service.js'
 
 /** 造一个够用的宿主 ctx 桩，只实现本插件用到的接口。 */
 function hostContext() {
@@ -37,12 +37,18 @@ function hostContext() {
   }
 }
 
-test('宿主 apply 注册 llm/stream 监听器与面板服务', () => {
-  const { ctx, listeners, provided } = hostContext()
+test('宿主 apply 注册 llm/stream 监听器与面板服务，并在 state 返回 whitelistYaml', async () => {
+  const { ctx, listeners, provided, warnings } = hostContext()
   hostApply(ctx, {
-    autoReview: { provider: 'new', model: 'deepseek-flash', reasoningEffort: 'high', whitelist: ['^git status$'] },
+    autoReview: {
+      provider: 'demo',
+      model: 'fast-model',
+      reasoningEffort: 'high',
+      whitelist: [{ cmd: 'git', sub: 'status', flags: { '-s': true } }],
+    },
   })
 
+  assert.equal(warnings.length, 0)
   assert.equal(typeof listeners['llm/stream'], 'function')
   const service = provided[NAMESPACE]
   assert.ok(service !== null && typeof service === 'object')
@@ -51,15 +57,26 @@ test('宿主 apply 注册 llm/stream 监听器与面板服务', () => {
   }
   assert.equal(service.typertRemote.service, service)
   assert.equal(service.typertRemote.serviceKey, NAMESPACE)
+
+  const snap = await service.state()
+  assert.equal(typeof snap.config.autoReview.whitelistYaml, 'string')
+  assert.match(snap.config.autoReview.whitelistYaml, /cmd: git/)
+  assert.match(snap.config.autoReview.whitelistYaml, /sub: status/)
 })
 
-test('白名单里含分隔符的旧规则在加载时 warn', () => {
-  const { ctx, warnings } = hostContext()
-  hostApply(ctx, { autoReview: { provider: 'new', model: 'deepseek-flash', whitelist: ['^cd x && go build$'] } })
+test('旧版正则白名单在加载时触发配置错误告警并暴露给面板', async () => {
+  const { ctx, provided, warnings } = hostContext()
+  hostApply(ctx, {
+    autoReview: { provider: 'demo', model: 'fast-model', whitelist: ['^cd x && go build$'] },
+  })
 
   assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /按子命令匹配后不会再生效/)
-  assert.match(warnings[0], /\^cd x && go build\$/)
+  assert.match(warnings[0], /不再兼容纯正则字符串/)
+
+  const snap = await provided[NAMESPACE].state()
+  assert.equal(snap.errors.length, 1)
+  assert.match(snap.errors[0].message, /whitelist\[0\].*不再兼容纯正则字符串/)
+  assert.equal(snap.config.autoReview.whitelistYaml, '')
 })
 
 test('没有 configEditor 时面板读写给出明确错误', async () => {
@@ -76,9 +93,10 @@ test('没有 configEditor 时面板读写给出明确错误', async () => {
   assert.equal(state.config.autoReview, null)
   assert.deepEqual(state.providers, [])
   assert.equal(typeof state.snippet, 'string')
+  assert.match(state.snippet, /cmd: go/)
 })
 
-test('保存会校验并写回两节配置', async () => {
+test('保存会解析并严格校验 YAML 白名单再写回两节配置', async () => {
   const { ctx, provided } = hostContext()
   const written = []
   const editor = {
@@ -90,45 +108,104 @@ test('保存会校验并写回两节配置', async () => {
   }
   ctx.get = (name) => (name === 'configEditor' ? editor : name === 'logger' ? { warn() {} } : undefined)
   ctx.llm = {
-    listProviders: () => [{ id: 'new', name: 'New' }],
-    listModels: async () => [{ id: 'deepseek-flash', name: 'deepseek-flash' }],
+    listProviders: () => [{ id: 'demo', name: 'Demo' }],
+    listModels: async () => [{ id: 'fast-model', name: 'fast-model' }],
     resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'high', name: 'high' }] } }),
   }
   hostApply(ctx, undefined)
   const service = provided[NAMESPACE]
 
-  // 白名单有非法正则时整体拒绝，不落盘。
+  // YAML 语法错误拒绝保存。
   await assert.rejects(
     () =>
       service.save({
-        autoReview: { provider: 'new', model: 'deepseek-flash', reasoningEffort: 'high' },
-        compact: { provider: 'new', model: 'deepseek-flash', reasoningEffort: '' },
-        whitelist: '^git status$\n\n[bad',
+        autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
+        compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+        whitelist: '- cmd: [unclosed',
+      }),
+    /白名单 YAML 语法错误/,
+  )
+  // 顶层非数组拒绝保存。
+  await assert.rejects(
+    () =>
+      service.save({
+        autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
+        compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+        whitelist: 'cmd: git',
+      }),
+    /白名单顶层必须是规则数组/,
+  )
+  // 旧正则字符串拒绝保存。
+  await assert.rejects(
+    () =>
+      service.save({
+        autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
+        compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+        whitelist: "- '^git status$'",
+      }),
+    /不再兼容纯正则字符串/,
+  )
+  // 规则内非法正则拒绝保存。
+  await assert.rejects(
+    () =>
+      service.save({
+        autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
+        compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+        whitelist: "- cmd: git\n  args:\n    allow: '/([/'",
       }),
     /正则无法编译/,
   )
   assert.equal(written.length, 0)
 
+  const validYaml = [
+    '- cmd: git',
+    '  sub: status',
+    '  flags:',
+    '    -s: true',
+    "- cmd: [cd, Set-Location]",
+    '  args:',
+    '    min: 1',
+    '    max: 1',
+    "    allow: '/^[^;&|<>]+$/'",
+  ].join('\n')
+
   await service.save({
-    autoReview: { provider: 'new', model: 'deepseek-flash', reasoningEffort: 'high' },
-    compact: { provider: 'new', model: 'deepseek-flash', reasoningEffort: '' },
-    whitelist: '^git status$',
+    autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
+    compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+    whitelist: validYaml,
   })
   assert.deepEqual(written.at(-1), {
-    autoReview: { provider: 'new', model: 'deepseek-flash', reasoningEffort: 'high', whitelist: ['^git status$'] },
-    compact: { provider: 'new', model: 'deepseek-flash' },
+    autoReview: {
+      provider: 'demo',
+      model: 'fast-model',
+      reasoningEffort: 'high',
+      whitelist: [
+        { cmd: 'git', sub: 'status', flags: { '-s': true } },
+        { cmd: ['cd', 'Set-Location'], args: { min: 1, max: 1, allow: '/^[^;&|<>]+$/' } },
+      ],
+    },
+    compact: { provider: 'demo', model: 'fast-model' },
   })
 
-  // 默认档位（空串）不写入 reasoningEffort。
+  // 纯注释 YAML 与空串均写回无 whitelist 字段，默认档位不写 reasoningEffort。
   await service.save({
-    autoReview: { provider: 'new', model: 'deepseek-flash', reasoningEffort: '' },
-    compact: { provider: 'new', model: 'deepseek-flash', reasoningEffort: '' },
-    whitelist: '',
+    autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+    compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+    whitelist: '# 暂不启用白名单\n',
   })
   assert.deepEqual(written.at(-1), {
-    autoReview: { provider: 'new', model: 'deepseek-flash' },
-    compact: { provider: 'new', model: 'deepseek-flash' },
+    autoReview: { provider: 'demo', model: 'fast-model' },
+    compact: { provider: 'demo', model: 'fast-model' },
   })
+})
+
+test('YAML 序列化与反序列化往返不折断长正则', () => {
+  const longRegex = '/^[A-Za-z0-9_./:-]+(?:-[A-Za-z0-9_./:-]+){0,20}$/'
+  const parsed = parseWhitelistYaml(`- cmd: go\n  sub: test\n  args:\n    allow: '${longRegex}'\n`)
+  const yamlText = formatWhitelistYaml(parsed)
+  assert.equal(yamlText.includes(longRegex), true)
+  const again = parseWhitelistYaml(yamlText)
+  assert.deepEqual(again[0].raw, parsed[0].raw)
 })
 
 test('恢复默认写回空配置', async () => {

@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'Review tune',
       title: 'Review & compaction model',
-      subtitle: 'Pick the model and reasoning effort used by Auto review and /compact. The whitelist skips review for matching shell commands.',
+      subtitle: 'Pick the model and reasoning effort used by Auto review and /compact. The whitelist skips review for shell commands whose every segment matches a structured YAML rule.',
       refresh: 'Refresh',
       loading: 'Loading…',
       loadFailed: 'Could not read the current settings.',
@@ -52,9 +52,22 @@ window.__ModuleLoader__.load({
       model: 'Model',
       effort: 'Reasoning effort',
       effortDefault: 'Default',
-      whitelist: 'Command whitelist',
-      whitelistHint: 'One JavaScript regular expression per line. Single-line pwsh/bash commands are split on && , || and ; — every sub-command must match a rule. Commands with pipes, substitutions, blocks or several lines are never whitelisted. Add ^ and $ yourself for a whole-command match.',
-      whitelistWarn: 'Matching commands skip the review request entirely. Everything after the review — approval policy, sandbox, other plugins — still applies.',
+      whitelist: 'Command whitelist (YAML rules)',
+      whitelistHint: 'A YAML array of structured rules. Each rule may use cmd, sub, shell, env, flags and args. Flags, arguments and environment variables may appear in any order, but everything present in the command must be a strict subset of what the rule allows. Single-line pwsh/bash commands are split on && , || , ; and | (plus POSIX |&) — every segment needs its own matching rule. Only redirections that never write a file pass through (e.g. 2>&1, POSIX /dev/null, PowerShell bare $null); file-write redirections, input redirection, variable expansion, command substitution, blocks and multi-line commands always go to review.',
+      whitelistWarn: 'Matching commands skip the review request entirely. Everything after the review — approval policy, sandbox, other plugins — still applies. Shell tools the plugin does not recognise and legacy regex entries never match.',
+      whitelistPlaceholder: [
+        '- cmd: [cd, Set-Location]',
+        '  args:',
+        '    min: 1',
+        '    max: 1',
+        "    allow: '/^[^;&|<>]+$/'",
+        '- cmd: go',
+        '  sub: test',
+        '  flags:',
+        '    -v: true',
+        '  args:',
+        "    allow: './...'",
+      ].join('\n'),
       noProviders: 'No LLM provider is registered in this profile.',
       noModels: 'This provider exposes no models.',
       errors: 'Config problems',
@@ -71,7 +84,7 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: '审查与压缩模型',
       title: '审查与压缩模型',
-      subtitle: '为 Auto review 与 /compact 指定模型和思考强度。白名单命中的 shell 命令会跳过评审请求。',
+      subtitle: '为 Auto review 与 /compact 指定模型和思考强度。白名单命中的 shell 命令会跳过评审请求：YAML 结构体规则逐段匹配，每一段都要各自命中。',
       refresh: '刷新',
       loading: '加载中…',
       loadFailed: '读取当前设置失败。',
@@ -89,9 +102,22 @@ window.__ModuleLoader__.load({
       model: '模型',
       effort: '思考强度',
       effortDefault: '默认',
-      whitelist: '命令白名单',
-      whitelistHint: '每行一条 JavaScript 正则。单行 pwsh/bash 命令会按 && 、|| 、; 拆成子命令，每段都要被某条规则命中；含管道、命令替换、括号块或多行的命令不会走白名单。要整串匹配请自己写 ^ 和 $。',
-      whitelistWarn: '命中的命令会完全跳过评审请求；评审之后的流程（审批策略、沙箱、其它插件）仍然生效。',
+      whitelist: '命令白名单（YAML 规则）',
+      whitelistHint: 'YAML 结构体规则数组，每条规则可写 cmd、sub、shell、env、flags、args。选项、位置参数与环境变量顺序不限，但命令里出现的每一项都必须是规则允许集合的严格子集。单行 pwsh/bash 命令会按 && 、|| 、; 、| 拆分（POSIX 另含 |&），每一段都要各自命中。仅放行不写文件的重定向（如 2>&1、POSIX /dev/null、PowerShell 未加引号的裸 $null）；写文件重定向、输入重定向、变量展开、命令替换、括号块与多行命令一律走评审。',
+      whitelistWarn: '命中的命令会完全跳过评审请求；评审之后的流程（审批策略、沙箱、其它插件）仍然生效。插件不认识的 shell 工具与旧版纯正则条目永远不会命中。',
+      whitelistPlaceholder: [
+        '- cmd: [cd, Set-Location]',
+        '  args:',
+        '    min: 1',
+        '    max: 1',
+        "    allow: '/^[^;&|<>]+$/'",
+        '- cmd: go',
+        '  sub: test',
+        '  flags:',
+        '    -v: true',
+        '  args:',
+        "    allow: './...'",
+      ].join('\n'),
       noProviders: '当前 profile 没有注册任何 LLM provider。',
       noModels: '该 provider 没有暴露模型。',
       errors: '配置问题',
@@ -227,7 +253,7 @@ window.__ModuleLoader__.load({
 .RT_field { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .RT_label { font-size:11px; color:var(--dsw-alias-label-secondary); }
 .RT_select, .RT_area { width:100%; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l1); border-radius:8px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); padding:6px 8px; font-size:12px; font-family:inherit; }
-.RT_area { min-height:96px; resize:vertical; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height:1.6; }
+.RT_area { min-height:180px; resize:vertical; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height:1.6; }
 .RT_fieldHint { font-size:11px; color:var(--dsw-alias-label-secondary); margin:6px 0 0; }
 .RT_snippet { white-space:pre; overflow:auto; border:1px solid var(--dsw-alias-border-l1); border-radius:8px; padding:10px; background:var(--dsw-alias-bg-base); font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:11px; margin:8px 0 0; }
 .RT_footer { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:16px; }
@@ -296,7 +322,7 @@ window.__ModuleLoader__.load({
       return {
         autoReview: build(snap.config.autoReview, snap.effective),
         compact: build(snap.config.compact, snap.effective),
-        whitelist: (snap.config.autoReview?.whitelist ?? []).join('\n'),
+        whitelist: snap.config.autoReview?.whitelistYaml ?? '',
       }
     }
 
@@ -496,6 +522,7 @@ window.__ModuleLoader__.load({
                 h('textarea', {
                   className: 'RT_area',
                   value: form.whitelist,
+                  placeholder: t('whitelistPlaceholder'),
                   spellCheck: false,
                   onChange: (event) => setForm((prev) => ({ ...prev, whitelist: event.target.value })),
                 }),

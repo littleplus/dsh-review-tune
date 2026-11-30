@@ -46,12 +46,6 @@ export function apply(ctx, config) {
     warn(`配置有问题，相关项按未配置处理：${state.errors.map((error) => `${error.scope}: ${error.message}`).join('；')}`)
   }
 
-  // 白名单现在按子命令匹配：整串匹配复合命令的旧规则不会再命中，启动时提示一次。
-  const staleRules = state.autoReview?.whitelist.filter((rule) => /&&|\|\||;/.test(rule.source)) ?? []
-  if (staleRules.length > 0) {
-    warn(`白名单规则含命令分隔符（&& / || / ;），按子命令匹配后不会再生效：${staleRules.map((rule) => rule.source).join('、')}`)
-  }
-
   // 拦截辅助调用的路由与白名单；配置变更会让本插件重启，闭包里的 state 随之更新。
   ctx.effect(
     () => ctx.on('llm/stream', createStreamListener({ readConfig: () => state, warn })),

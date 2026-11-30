@@ -1,9 +1,12 @@
 {
   "name": "dsh-review-tune",
-  "version": "0.2.0",
-  "description": "Choose the model and reasoning effort used by DSH Auto review and /compact, plus a regex whitelist that skips review when every sub-command of a shell call matches.",
+  "version": "0.3.0",
+  "description": "Choose the model and reasoning effort used by DSH Auto review and /compact, plus a structured whitelist with pipeline and redirection checks that skips review when every sub-command matches.",
   "license": "MIT",
   "type": "module",
+  "dependencies": {
+    "yaml": "^2.7.0"
+  },
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -26,7 +29,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node test/parse.test.mjs && node test/rule.test.mjs && node test/config.test.mjs && node test/whitelist.test.mjs && node test/override.test.mjs && node test/wiring.test.mjs"
   },
   "publishConfig": {
     "access": "public"

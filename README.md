@@ -7,9 +7,11 @@
 | Auto review | 会话处于 Auto 权限预设时，每次工具调用前 | 用会话当前的 provider/model + adapter 默认档位 |
 | `/compact` | 手动压缩命令、自动压缩 | `compaction-basic` 的 `summarizationProvider/Model` → 最近请求头 → AgentOptions |
 
-另外给 Auto review 加一份**命令白名单**：每行一条正则；单行 `&&` / `||` / `;` 组成的复合命令会先拆成子命令，**每段都命中**才跳过评审请求（不花评审 token），评审之后的流程（审批策略、沙箱、其它插件）不变。
+另外给 Auto review 加一份**命令白名单**：白名单是 **YAML 结构体规则数组**（`cmd` / `sub` / `shell` / `env` / `flags` / `args`）。单行 `pwsh`/`bash` 命令会按 `&&` / `||` / `;` / `|`（POSIX 另含 `|&`）拆段，**每段都要命中**某条规则才跳过评审请求（不花评审 token）；评审之后的流程（审批策略、沙箱、其它插件）不变。
 
 配置通过左侧栏「审查与压缩模型」面板修改，写入 profile 的 `cordis.patch.yml`，经 Loader 热重载立即生效。
+
+设计说明见仓库内 `docs/superpowers/specs/2026-11-30-dsh-review-tune-structured-whitelist-design.md`（不随 npm 包发布）。
 
 ## 安装
 
@@ -21,32 +23,75 @@ dsh plugin --profile desktop add dsh-review-tune
 
 ## 配置
 
-面板写入的是 profile 的 `cordis.patch.yml`（`%USERPROFILE%\.dsh\profiles\<profile>\`）：
+面板写入的是 profile 的 `cordis.patch.yml`（`%USERPROFILE%\.dsh\profiles\<profile>\`）。`whitelist` 直接存原生 YAML 对象数组，与面板编辑框里写的格式完全一致：
 
 ```yaml
 - id: review-tune
   config:
     autoReview:
-      provider: new            # 与 model 成对必填
-      model: deepseek-flash
-      reasoningEffort: high    # 可省略 = 模型默认档位
-      whitelist:               # 每行一条正则；复合命令按子命令逐段匹配
-        - '^cd [^;&|]+$'
-        - '^go build \./\.\.\.$'
+      provider: <provider>          # 与 model 成对必填
+      model: <model>
+      reasoningEffort: high         # 可省略 = 模型默认档位
+      whitelist:                    # 结构体规则数组，省略 = 不允许任何命令免评审
+        - cmd: [cd, Set-Location]
+          args:
+            min: 1
+            max: 1
+            allow: '/^[^;&|<>]+$/'
+        - cmd: go
+          sub: test
+          env:
+            CGO_ENABLED: ['0', '1']
+            GOOS: [linux, windows, darwin]
+          flags:
+            -v: true
+            -count: '/^\d+$/'
+            -run: '/^[A-Za-z0-9_/^$.*+|?()-]+$/'
+          args:
+            allow:
+              - './...'
+              - '/^\.\/[A-Za-z0-9_./-]+$/'
     compact:
-      provider: new
-      model: glm-5.3
+      provider: <provider>
+      model: <model>
       reasoningEffort: medium
 ```
 
-规则：
+## 规则说明
+
+### 单条规则字段
+
+| 字段 | 必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| `cmd` | 是 | `string \| string[]` | 主命令，精确字面量（禁止正则）。含空格请写到 `sub` |
+| `sub` | 否 | `string \| string[]` | 必选子命令词，按顺序匹配，可与 options 交错 |
+| `shell` | 否 | `'posix' \| 'powershell'` | 限定该规则适用的 shell；省略表示两种都适用 |
+| `env` | 否 | `Record<string, Pattern>` | 允许的环境变量；省略 = 不允许任何环境变量 |
+| `flags` | 否 | `Record<string, true \| Pattern \| Array<true \| string>>` | 允许的选项。`true` = 纯布尔开关，`Pattern` = 必带一个值，数组 = 可裸写也可带值 |
+| `args` | 否 | `{ min?, max?, allow }` | 位置参数：个数上下限 + 每个都必须命中 `allow`；省略 = 不允许任何额外位置参数 |
+
+### 值（Pattern）写法
+
+| 写法 | 含义 |
+| --- | --- |
+| `'linux'`、`'./...'` | 精确字面量全串匹配（`.` `+` `$` 等不当正则） |
+| `'/^\d+$/'`、`'/body/i'` | 全串锚定正则，自动编译为 `^(?:body)$`；仅支持无标志或 `i` |
+| `[p1, p2]` | 多模式 OR，任一命中即通过 |
+
+想把 `/tmp/` 这类字面量当字符串匹配，请用正则转义写法（如 `'/\\/tmp\\//'`）。
+
+### 严格子集匹配
+
+- 选项、位置参数与环境变量**顺序不限**，但命令中出现的**每一项都必须是规则允许集合的元素**：`env` 里没声明的环境变量、`flags` 里没声明的 `-` 开头选项都不会回落到 `args`，直接判为不命中。
+- POSIX 下 `cmd` / `sub` / `flags` 键 / `env` 键**大小写敏感**；PowerShell 下不敏感（值的大小写由 Pattern 自身决定）。
+- 允许开关可选值写法：POSIX `-flag=val`，PowerShell 另支持 `-Param:Val`；`--` 终结符需显式声明 `'--': true` 才放行。
+
+其余配置规则：
 
 - `autoReview` / `compact` 两节各自独立；**整节缺失 = 不覆盖**，保持 DSH 原有行为。
 - 节存在时 `provider` + `model` 必须成对且非空；只填一个按配置错误处理，该节不生效。
 - `reasoningEffort` 省略或空串 → 交给 adapter 默认；指定的档位不被该模型支持时**忽略档位并警告**，模型仍生效。
-- `whitelist` 也接受一个多行字符串（YAML `|` 块写法）；无法编译的正则被丢弃并记错误，其余规则继续生效。
-- 白名单按**子命令**匹配：`cd X && go build ./...` 只要 `cd X` 和 `go build ./...` 各自命中一条规则就免评审；哪一段没命中，整条照常评审。写入整串匹配复合命令的旧正则（含 `&&`、`||`、`;`）不会再命中，启动时会 warn。
-- 面板保存时会校验 provider/model 是否已注册、档位是否属于该模型、正则能否编译。
+- 面板保存时会校验 provider/model 是否已注册、档位是否属于该模型、白名单 YAML 语法与每条规则字段是否合法；任何一条校验失败都会阻止保存（不落半成品）。
 
 ## 白名单怎么生效
 
@@ -54,13 +99,19 @@ dsh plugin --profile desktop add dsh-review-tune
 
 1. 只处理 `purpose === 'auto-review'` 的请求；
 2. 从评审请求的最后一条消息（待审调用的 JSON）取出工具名与参数；
-3. 工具名是 `pwsh`/`bash`/`shell`/`sh`/`zsh`，或参数里有字符串 `command` 字段，才算 shell 命令；
-4. 已知 shell 的命令先按 `&&` / `||` / `;` 拆成子命令（仅单行）；**每段**都要被某条正则 `test()` 命中（段内搜索语义、段间 AND）→ 直接合成 `{"risk":"low","decision":"allow"}` 评审结果，不发起模型请求；
-5. 拆不出来（管道 `|`、命令替换 `$()`/反引号、括号或花括号块、多行、here-string、`--%` 等）→ 不白名单，整条照常评审。不认识的工具退回旧的整串匹配。
+3. **按 shell 工具隔离语法**：`bash`/`sh`/`zsh`/`shell` 按 POSIX 解析，`pwsh`/`powershell` 按 PowerShell 解析；**不认识的 shell 工具（如第三方 MCP 的 shell 封装）一律 fail-closed**，整条走评审，不再退回旧的整串匹配；
+4. **单行词法扫描**（`lib/parse.js`）：引号与转义按 shell 分别处理；`(`、`)`、`{`、`}`、`[`、`]` 等块结构字符、单个 `&`（后台 / 调用运算符）、`<` 输入重定向、多行、变量展开、命令替换、here-string、`--%` 一律拒绝；
+5. **管道切分**：按 `&&` / `||` / `;` / `|`（POSIX 另含 `|&`）拆段；行首/连续分隔符/悬空管道判为空段并拒绝；段间统一 AND；
+6. **重定向精确识别**：只剥离并放行「不写文件」的重定向 —— POSIX 的 fd 合并/关闭（`2>&1`、`2>&-`）与 `/dev/null`（`>/dev/null`、`2>/dev/null`、`&>`、`&>>`），PowerShell 的 `[2-6*]>&1` 与**未加引号的裸 `$null`**；写文件重定向（`> f`、`>> f`）、输入重定向（`<`、`<<`、`<<<`）、`>'$null'` / `>"$null"` / `>NUL` 等变体一律拒绝；
+7. **结构体严格子集匹配**（`lib/rule.js`）：先按 `shell` / `cmd` 过滤，再校验 `env` 严格子集，然后把 `argv[1..]` 顺序无关地拆成 options / 位置参数，最后校验 `sub` 与 `args`；任一项越界即该段不命中；
+8. 所有段都命中 → 直接合成 `{"risk":"low","decision":"allow"}` 评审结果，不发起模型请求；
+9. 任一环节失败 → 正常评审。
+
+**不兼容旧正则**：旧版「每行一条 JavaScript 正则」的配置（包括 `whitelist` 写成多行字符串、或数组里出现纯正则字符串条目）不再生效 —— 归一化时会记录带索引的配置错误并丢弃该条，错误展示在面板顶部「配置问题」区，请改写为结构体规则或删除。启动时不再有其他警告。
 
 因为只短路评审本身，auto review 之后的 `next()`、下游 `tools/pre-execute` 监听器、审批策略、沙箱都照常生效。PTC 内部调用同样适用。
 
-**失效方向是安全的**：如果上游改了评审请求的格式，解析失败会退回正常评审，不会误放行；切分器认不出的语法同样退回正常评审。
+**失效方向是安全的**：解析器认不出的语法、未知 shell、旧格式配置，结果都是「不命中、走正常评审」，不会误放行。
 
 ## 模型改写怎么生效
 
@@ -75,7 +126,8 @@ provider/model 未注册时保持 DSH 原生失败语义：auto review fail-clos
 
 ## 面板
 
-- 两张卡片：自动审查（provider / 模型 / 思考强度 / 白名单）、压缩（三个下拉）。
+- 两张卡片：自动审查（provider / 模型 / 思考强度 / 白名单 YAML 编辑框）、压缩（三个下拉）。
+- 白名单编辑框带两条规则的示例占位符，可纵向拖高；保存时由宿主解析并逐条校验 YAML。
 - 首次打开且没有配置时，用最近活跃会话的 provider/model/effort 预填。
 - 「恢复默认」删除本插件的配置块，两个调用回到 DSH 默认。
 - 找不到可编辑的插件行时降级为只读，显示可粘贴的 YAML 片段。
@@ -83,22 +135,37 @@ provider/model 未注册时保持 DSH 原生失败语义：auto review fail-clos
 ## 开发与测试
 
 ```bash
+node test/parse.test.mjs
+node test/rule.test.mjs
 node test/config.test.mjs
-node test/split.test.mjs
 node test/whitelist.test.mjs
 node test/override.test.mjs
 node test/wiring.test.mjs
 ```
 
+或一次跑完：`npm test`（同上 6 个文件顺序执行）。
+
 （沙箱环境下 `node --test` 的多进程隔离会触发 `spawn EPERM`，所以逐个文件直接运行。）
 
-核心单测覆盖：配置归一化与错误收集、命令切分（引号 / 转义 / 分隔符 / 拒绝面）、子命令 AND 匹配、请求改写与防递归、白名单合成结果。
+核心单测覆盖：
+
+| 文件 | 覆盖点 |
+| --- | --- |
+| `test/parse.test.mjs` | 管道 `\|` / `\|&`、空段与悬空管道、两种 shell 的引号/转义、重定向放行与拦截矩阵（含 `>$null` 跨 shell 与引号变体）、POSIX 段内 env、PowerShell `$env:K=V` 跨段传播、变量展开/命令替换/块/多行拒绝 |
+| `test/rule.test.mjs` | Pattern 字面量/全串锚定/`/i`/非法正则、规则校验与未知字段、参数乱序、`sub` 与 `flags` 交错、`-flag val` / `-flag=val` / `-Param:Val`、布尔与可选值开关、`--` 终结符、未知 flag 拦截、`args` 数量与内容子集、POSIX 与 PowerShell 大小写差异 |
+| `test/config.test.mjs` | 结构体归一化、旧正则字符串报错丢弃、`toRawConfig` 往返 |
+| `test/whitelist.test.mjs` | 端到端复合命令 + 管道 + 无害重定向放行、写文件重定向拦截、未知 shell fail-closed |
+| `test/override.test.mjs` | 请求改写、防递归、白名单命中时的合成 allow 结果 |
+| `test/wiring.test.mjs` | 宿主 `panel-service` 的 YAML 序列化/反序列化、保存校验报错 |
 
 ## 已知限制
 
 - 白名单依赖 auto review 的评审请求格式（最后一条 user 消息是待审调用 JSON）；上游改格式时白名单会静默失效（安全方向）。
-- 切分只覆盖单行 `&&` / `||` / `;`；含管道、命令替换、括号/花括号块、here-string 的命令一律不走白名单，宁可多评审。
-- 不认识的 shell 工具（如 MCP 的 shell 封装）仍按整串匹配，切分不生效。
+- 不支持多行脚本、子 shell `(...)`、脚本块 `{...}`、命令替换 `$()` / 反引号、进程替换 `<()` / `>()`、后台 `&` 或动态调用 `& $cmd`。
+- 不按路径对写文件重定向做细粒度放行：所有写文件重定向统一交由 LLM 评审。
+- 不做短选项自动拆包（`-sb` 不会拆成 `-s -b`），需要时请分别声明。
+- 不保留旧版纯正则字符串配置的兼容运行；旧配置会被判为配置错误。
+- 不认识的 shell 工具（如 MCP 的 shell 封装）一律 fail-closed 走评审。
 - 只支持一个全局配置，不支持按会话 / 按工具区分。
 - 面板不做正则执行超时防护：避免写灾难性回溯的正则。
 - 不改 auto review 的评审策略文本，也不改 compaction 的 `maxTokens` 等其它请求字段。
@@ -108,9 +175,15 @@ node test/wiring.test.mjs
 开发环境里无法自动点击 UI，以下流程由使用者在真实 DSH 中执行：
 
 1. 打开左侧栏「审查与压缩模型」，确认能读到 provider/模型列表；首次打开时应预填当前会话的模型。
-2. 改模型/思考强度并保存，确认无报错、面板刷新后仍是新值。
-3. 切到 Auto 权限预设，执行一条**不在**白名单里的命令：应看到正常的评审行为（与安装前一致）。
-4. 在白名单里加一条能命中该命令的正则（如 `^git status\b`），保存后再执行：不应产生评审请求，命令照常执行。
-5. 再加一条 `^cd [^;&|]+$`，执行 `cd <某目录> ; git status`：应同样免评审；换成 `cd <某目录> ; rm -rf build`：应照常评审。
-6. 若已启用 `/compact`：执行一次压缩，确认请求打到配置的模型与档位。
-7. 点「恢复默认」，确认配置块被删除、行为回到 DSH 默认。
+2. 白名单框为空时显示两条规则的占位示例；把上面「配置」一节里 `whitelist` 的数组内容（每行左移到顶层，形如 `- cmd: ...`）粘贴进去后保存，确认无报错，且编辑框可正常回车换行、纵向拖高。
+3. 改模型/思考强度并保存，确认无报错、面板刷新后仍是新值。
+4. 在白名单框里写一段语法错误的 YAML 保存：应看到「白名单 YAML 语法错误」并阻止保存；改成顶层不是数组（如 `cmd: git`）：应被拒绝并提示需要以 `- cmd:` 开头。
+5. 在规则里写一个未知字段（如 `cmds: git`）或非法正则（如 `'/[a-/'`）：保存应失败并给出带索引的错误。
+6. 切到 Auto 权限预设，执行一条**不在**白名单里的命令：应看到正常的评审行为（与安装前一致）。
+7. 加入 `- cmd: git` + `sub: status` 的规则，执行 `git status`：不应产生评审请求，命令照常执行。
+8. 执行 `git status | Select-Object -First 5`（或 POSIX `git status | head -5`）：两段都命中时免评审；换成 `git log | rm -rf build` 应照常评审。
+9. 执行 `git status > leak.txt`、`git status < /etc/passwd`、`echo $env:SECRET`：均应照常评审（重定向/输入重定向/变量展开被拦截）。
+10. PowerShell 下分别试 `git status 2>&1`（应免评审）与 `git status >'$null'`、`git status >NUL`（应照常评审）；POSIX 下 `git status >/dev/null` 免评审、`git status >$null` 走评审。
+11. 执行 `LD_PRELOAD=/tmp/x.so git status` 或 `git status --exec=evil`：应照常评审（未声明的 env / 未知选项）。
+12. 若已启用 `/compact`：执行一次压缩，确认请求打到配置的模型与档位。
+13. 点「恢复默认」，确认配置块被删除、行为回到 DSH 默认。

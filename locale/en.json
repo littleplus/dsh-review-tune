@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Review tune",
-    "description": "Choose the model and reasoning effort used by Auto review and /compact, plus a regex whitelist that skips the review request for matching shell commands."
+    "description": "Choose the model and reasoning effort used by Auto review and /compact, plus a structured whitelist (YAML rules with cmd / sub / shell / env / flags / args, pipeline splitting and redirection checks) that skips the review request for matching shell commands."
   }
 }

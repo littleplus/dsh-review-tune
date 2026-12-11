@@ -24,7 +24,35 @@ function reviewRequest(command, extra = {}) {
       { role: 'user', content: [{ type: 'text', text: 'ENVIRONMENT\n{}' }] },
       {
         role: 'user',
-        content: [{ type: 'text', text: JSON.stringify({ kind: 'tool-call', name: 'pwsh', arguments: JSON.stringify({ command }) }) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({ kind: 'tool-call', role: 'fact', mode: 'native', name: 'pwsh', arguments: JSON.stringify({ command }) }),
+          },
+        ],
+      },
+    ],
+    ...extra,
+  }
+}
+
+/** 一条任意工具名的 auto review 风格请求（用于工具名白名单）。 */
+function toolRequest(name, args, extra = {}) {
+  return {
+    purpose: 'auto-review',
+    provider: 'demo',
+    model: 'mini',
+    temperature: 0,
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'ENVIRONMENT\n{}' }] },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({ kind: 'tool-call', role: 'fact', mode: 'native', name, arguments: JSON.stringify(args) }),
+          },
+        ],
       },
     ],
     ...extra,
@@ -94,6 +122,74 @@ test('白名单命中时合成 low+allow，且不发模型请求', async () => {
   })
   assert.deepEqual(chunks[2], { type: 'finish', reason: { kind: 'stop' } })
   assert.equal(runtime.calls.length, 0)
+})
+
+test('工具名白名单命中时合成 low+allow，且不发模型请求', async () => {
+  const runtime = fakeRuntime()
+  const config = {
+    autoReview: {
+      provider: 'demo',
+      model: 'fast-model',
+      reasoningEffort: 'high',
+      whitelist: [],
+      toolWhitelist: ['read', 'glob'],
+    },
+    compact: null,
+  }
+  const chunks = await collect(listenerFor(config).call(runtime, toolRequest('read', { file_path: 'a.txt' }), () => downstream()))
+
+  assert.deepEqual(chunks, [
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'block-end', index: 0, block: { type: 'text', text: '{"risk":"low","decision":"allow"}' } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ])
+  assert.equal(runtime.calls.length, 0)
+})
+
+test('工具名未命中时照常改写路由并评审', async () => {
+  const runtime = fakeRuntime(['high'])
+  const config = {
+    autoReview: {
+      provider: 'demo',
+      model: 'fast-model',
+      reasoningEffort: 'high',
+      whitelist: [],
+      toolWhitelist: ['read'],
+    },
+    compact: null,
+  }
+  await collect(listenerFor(config).call(runtime, toolRequest('write', { file_path: 'a', content: 'x' }), () => downstream()))
+
+  assert.equal(runtime.calls.length, 1)
+  assert.equal(runtime.calls[0].provider, 'demo')
+  assert.equal(runtime.calls[0].model, 'fast-model')
+})
+
+test('工具名白名单与命令白名单同时配置时各管各的', async () => {
+  const runtime = fakeRuntime(['high'])
+  const config = {
+    autoReview: {
+      provider: 'demo',
+      model: 'fast-model',
+      reasoningEffort: 'high',
+      whitelist: rulesOf([{ cmd: 'git', sub: 'status' }]),
+      toolWhitelist: ['read'],
+    },
+    compact: null,
+  }
+  const listener = listenerFor(config)
+
+  // 工具名命中：直接 allow。
+  const allowed = await collect(listener.call(runtime, toolRequest('read', {}), () => downstream()))
+  assert.equal(allowed[1].block.text, '{"risk":"low","decision":"allow"}')
+
+  // 工具名未命中，但命令规则命中：也 allow。
+  const commandAllowed = await collect(listener.call(runtime, reviewRequest('git status'), () => downstream()))
+  assert.equal(commandAllowed[1].block.text, '{"risk":"low","decision":"allow"}')
+
+  // 两层都没命中：正常评审（一次改写请求）。
+  await collect(listener.call(runtime, reviewRequest('git push'), () => downstream()))
+  assert.equal(runtime.calls.length, 1)
 })
 
 test('复合命令与管道每段都命中白名单时合成 allow，不发模型请求', async () => {

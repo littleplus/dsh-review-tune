@@ -2,15 +2,23 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { compileRule } from '../lib/rule.js'
-import { matchCommand, pendingCallOf, pendingCommandOf, pendingShellCommandOf, shellCommandOf } from '../lib/whitelist.js'
+import {
+  matchCommand,
+  matchesWhitelist,
+  pendingCallOf,
+  pendingCommandOf,
+  pendingShellCommandOf,
+  shellCommandOf,
+} from '../lib/whitelist.js'
 
-/** 造一条 auto review 风格的待审调用消息。 */
+/** 造一条 auto review 风格的待审调用消息（待审条目默认补全上游的 role/mode）。 */
 function reviewRequest(entry) {
+  const value = entry?.kind === 'tool-call' ? { role: 'fact', mode: 'native', ...entry } : entry
   return {
     purpose: 'auto-review',
     messages: [
       { role: 'user', content: [{ type: 'text', text: 'ENVIRONMENT\n{"cwd":"E:\\\\x"}' }] },
-      { role: 'user', content: [{ type: 'text', text: JSON.stringify(entry) }] },
+      { role: 'user', content: [{ type: 'text', text: JSON.stringify(value) }] },
     ],
   }
 }
@@ -103,8 +111,36 @@ test('非法 JSON 或结构不符时返回 undefined', () => {
   assert.equal(pendingCallOf({ messages: [{ role: 'assistant', content: [] }] }), undefined)
 })
 
+test('待审调用只接受上游精确形态（单文本块 + fact + native/ptc-inner + 字符串参数）', () => {
+  const base = { kind: 'tool-call', role: 'fact', mode: 'native', name: 'read', arguments: '{}' }
+  const optionsFor = (value, content) => ({
+    messages: [{ role: 'user', content: content ?? [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }] }],
+  })
+  const without = (key) => {
+    const copy = { ...base }
+    delete copy[key]
+    return copy
+  }
+
+  assert.deepEqual(pendingCallOf(optionsFor(base)), { name: 'read', arguments: '{}' })
+  // 最后一条消息必须恰好一个内容块。
+  assert.equal(
+    pendingCallOf(optionsFor(base, [{ type: 'text', text: JSON.stringify(base) }, { type: 'text', text: 'extra' }])),
+    undefined,
+  )
+  assert.equal(pendingCallOf(optionsFor(base, [{ type: 'reasoning', text: JSON.stringify(base) }])), undefined)
+  // 内部字段必须齐全且取值合法。
+  assert.equal(pendingCallOf(optionsFor({ ...base, role: 'user' })), undefined)
+  assert.equal(pendingCallOf(optionsFor({ ...base, mode: 'other' })), undefined)
+  assert.equal(pendingCallOf(optionsFor(without('role'))), undefined)
+  assert.equal(pendingCallOf(optionsFor(without('mode'))), undefined)
+  assert.equal(pendingCallOf(optionsFor(without('arguments'))), undefined)
+  assert.equal(pendingCallOf(optionsFor({ ...base, arguments: { command: 'pwd' } })), undefined)
+  assert.equal(pendingCallOf(optionsFor({ ...base, name: 42 })), undefined)
+})
+
 test('PTC 内部调用同样能取到命令', () => {
-  const options = reviewRequest({ kind: 'tool-call', mode: 'ptc-inner', name: 'bash', arguments: { command: 'pwd' } })
+  const options = reviewRequest({ kind: 'tool-call', mode: 'ptc-inner', name: 'bash', arguments: '{"command":"pwd"}' })
   assert.equal(pendingCommandOf(options), 'pwd')
 })
 
@@ -171,4 +207,50 @@ test('不认识的 shell 工具直接 fail-closed，不再回退整串匹配', (
 test('空规则或空命令不命中', () => {
   assert.equal(matchCommand([], { name: 'bash', command: 'git status' }), false)
   assert.equal(matchCommand(SAMPLE_RULES, { name: 'bash', command: '' }), false)
+})
+
+test('工具名白名单精确命中非 shell 工具，大小写敏感', () => {
+  const target = { whitelist: [], toolWhitelist: ['read', 'glob', 'mcp__openviking__read'] }
+  assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'read', arguments: '{"file_path":"a.txt"}' })), true)
+  assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'glob', arguments: '{"pattern":"*.js"}' })), true)
+  assert.equal(
+    matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'mcp__openviking__read', arguments: '{"uri":"viking://x"}' })),
+    true,
+  )
+  assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'Read', arguments: '{"file_path":"a.txt"}' })), false)
+  assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'write', arguments: '{}' })), false)
+})
+
+test('工具名白名单不检查参数，也不要求命令规则', () => {
+  const target = { whitelist: [], toolWhitelist: ['write'] }
+  assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'write', arguments: '{"file_path":"a","content":"x"}' })), true)
+  // 参数缺失或不是 JSON 都无所谓：只看工具名。
+  assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'write', arguments: 'not json' })), true)
+})
+
+test('PTC 内部调用同样按工具名命中', () => {
+  const target = { whitelist: [], toolWhitelist: ['grep'] }
+  const options = reviewRequest({ kind: 'tool-call', mode: 'ptc-inner', name: 'grep', arguments: '{"pattern":"x"}' })
+  assert.equal(matchesWhitelist(target, options), true)
+})
+
+test('工具名白名单不命中时回落到命令规则', () => {
+  const target = { toolWhitelist: ['read'], whitelist: SAMPLE_RULES }
+  assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'pwsh', arguments: '{"command":"git status"}' })), true)
+  assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name: 'pwsh', arguments: '{"command":"rm -rf build"}' })), false)
+})
+
+test('shell 工具名即使混进列表也不按名放行（运行期兜底）', () => {
+  const target = { whitelist: [], toolWhitelist: ['bash', 'pwsh', 'powershell', 'sh', 'zsh', 'shell'] }
+  for (const name of ['bash', 'pwsh', 'powershell', 'sh', 'zsh', 'shell']) {
+    assert.equal(matchesWhitelist(target, reviewRequest({ kind: 'tool-call', name, arguments: '{"command":"git status"}' })), false, name)
+  }
+})
+
+test('两份白名单都为空、取不到待审调用或参数形状不对时不命中', () => {
+  const options = reviewRequest({ kind: 'tool-call', name: 'read', arguments: '{}' })
+  assert.equal(matchesWhitelist({ whitelist: [], toolWhitelist: [] }, options), false)
+  assert.equal(matchesWhitelist({ toolWhitelist: ['read'] }, { messages: [] }), false)
+  assert.equal(matchesWhitelist({ toolWhitelist: ['read'] }, {}), false)
+  assert.equal(matchesWhitelist({ toolWhitelist: ['read'], whitelist: SAMPLE_RULES }, reviewRequest({ kind: 'user-message' })), false)
 })

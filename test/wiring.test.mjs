@@ -45,6 +45,7 @@ test('宿主 apply 注册 llm/stream 监听器与面板服务，并在 state 返
       model: 'fast-model',
       reasoningEffort: 'high',
       whitelist: [{ cmd: 'git', sub: 'status', flags: { '-s': true } }],
+      toolWhitelist: ['read', 'glob'],
     },
   })
 
@@ -62,6 +63,7 @@ test('宿主 apply 注册 llm/stream 监听器与面板服务，并在 state 返
   assert.equal(typeof snap.config.autoReview.whitelistYaml, 'string')
   assert.match(snap.config.autoReview.whitelistYaml, /cmd: git/)
   assert.match(snap.config.autoReview.whitelistYaml, /sub: status/)
+  assert.deepEqual(snap.config.autoReview.toolWhitelist, ['read', 'glob'])
 })
 
 test('旧版正则白名单在加载时触发配置错误告警并暴露给面板', async () => {
@@ -84,7 +86,7 @@ test('没有 configEditor 时面板读写给出明确错误', async () => {
   hostApply(ctx, undefined)
   const service = provided[NAMESPACE]
 
-  await assert.rejects(() => service.save({ autoReview: {}, compact: {}, whitelist: '' }), /configEditor 不可用/)
+  await assert.rejects(() => service.save({ autoReview: {}, compact: {}, whitelist: '', toolWhitelist: '' }), /configEditor 不可用/)
   await assert.rejects(() => service.reset(), /configEditor 不可用/)
 
   // state() 不依赖 configEditor，仍能返回只读快照。
@@ -94,9 +96,10 @@ test('没有 configEditor 时面板读写给出明确错误', async () => {
   assert.deepEqual(state.providers, [])
   assert.equal(typeof state.snippet, 'string')
   assert.match(state.snippet, /cmd: go/)
+  assert.match(state.snippet, /toolWhitelist:/)
 })
 
-test('保存会解析并严格校验 YAML 白名单再写回两节配置', async () => {
+test('保存会解析并严格校验白名单再写回两节配置', async () => {
   const { ctx, provided } = hostContext()
   const written = []
   const editor = {
@@ -115,46 +118,27 @@ test('保存会解析并严格校验 YAML 白名单再写回两节配置', async
   hostApply(ctx, undefined)
   const service = provided[NAMESPACE]
 
+  // 每次只改一个字段，其余用固定基线。
+  const payload = (patch) => ({
+    autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
+    compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+    whitelist: '',
+    toolWhitelist: '',
+    ...patch,
+  })
+
   // YAML 语法错误拒绝保存。
-  await assert.rejects(
-    () =>
-      service.save({
-        autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
-        compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
-        whitelist: '- cmd: [unclosed',
-      }),
-    /白名单 YAML 语法错误/,
-  )
+  await assert.rejects(() => service.save(payload({ whitelist: '- cmd: [unclosed' })), /白名单 YAML 语法错误/)
   // 顶层非数组拒绝保存。
-  await assert.rejects(
-    () =>
-      service.save({
-        autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
-        compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
-        whitelist: 'cmd: git',
-      }),
-    /白名单顶层必须是规则数组/,
-  )
+  await assert.rejects(() => service.save(payload({ whitelist: 'cmd: git' })), /白名单顶层必须是规则数组/)
   // 旧正则字符串拒绝保存。
-  await assert.rejects(
-    () =>
-      service.save({
-        autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
-        compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
-        whitelist: "- '^git status$'",
-      }),
-    /不再兼容纯正则字符串/,
-  )
+  await assert.rejects(() => service.save(payload({ whitelist: "- '^git status$'" })), /不再兼容纯正则字符串/)
   // 规则内非法正则拒绝保存。
-  await assert.rejects(
-    () =>
-      service.save({
-        autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
-        compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
-        whitelist: "- cmd: git\n  args:\n    allow: '/([/'",
-      }),
-    /正则无法编译/,
-  )
+  await assert.rejects(() => service.save(payload({ whitelist: "- cmd: git\n  args:\n    allow: '/([/'" })), /正则无法编译/)
+  // 工具名清单里的 shell 工具、正则写法与一行多个名称都拒绝保存。
+  await assert.rejects(() => service.save(payload({ toolWhitelist: 'read\nbash\n' })), /不能是 shell 工具/)
+  await assert.rejects(() => service.save(payload({ toolWhitelist: '/^read/i\n' })), /只支持精确工具名/)
+  await assert.rejects(() => service.save(payload({ toolWhitelist: 'read glob\n' })), /含空白/)
   assert.equal(written.length, 0)
 
   const validYaml = [
@@ -169,11 +153,8 @@ test('保存会解析并严格校验 YAML 白名单再写回两节配置', async
     "    allow: '/^[^;&|<>]+$/'",
   ].join('\n')
 
-  await service.save({
-    autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
-    compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
-    whitelist: validYaml,
-  })
+  // 工具名清单：逐行 trim、忽略空行、去重后落盘。
+  await service.save(payload({ whitelist: validYaml, toolWhitelist: ' read \n\n glob \nread\n' }))
   assert.deepEqual(written.at(-1), {
     autoReview: {
       provider: 'demo',
@@ -183,16 +164,68 @@ test('保存会解析并严格校验 YAML 白名单再写回两节配置', async
         { cmd: 'git', sub: 'status', flags: { '-s': true } },
         { cmd: ['cd', 'Set-Location'], args: { min: 1, max: 1, allow: '/^[^;&|<>]+$/' } },
       ],
+      toolWhitelist: ['read', 'glob'],
     },
     compact: { provider: 'demo', model: 'fast-model' },
   })
 
-  // 纯注释 YAML 与空串均写回无 whitelist 字段，默认档位不写 reasoningEffort。
+  // 纯注释 YAML 与空文本均写回无白名单字段，默认档位不写 reasoningEffort。
+  await service.save(
+    payload({
+      autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+      whitelist: '# 暂不启用白名单\n',
+      toolWhitelist: '\n  \n',
+    }),
+  )
+  assert.deepEqual(written.at(-1), {
+    autoReview: { provider: 'demo', model: 'fast-model' },
+    compact: { provider: 'demo', model: 'fast-model' },
+  })
+})
+
+test('保存空清单会整体替换已存在的白名单与工具名单', async () => {
+  const { ctx, provided } = hostContext()
+  const written = []
+  const editor = {
+    documentPath: 'C:/profile/cordis.patch.yml',
+    entries: () => [
+      {
+        options: {
+          id: 'review-tune',
+          config: {
+            autoReview: {
+              provider: 'old',
+              model: 'old',
+              reasoningEffort: 'low',
+              whitelist: [{ cmd: 'git', sub: 'status' }],
+              toolWhitelist: ['write'],
+            },
+            compact: { provider: 'old', model: 'old', reasoningEffort: 'low' },
+          },
+        },
+      },
+    ],
+    edit: async (entry, change) => {
+      written.push(change(entry.options.config, {}))
+    },
+  }
+  ctx.get = (name) => (name === 'configEditor' ? editor : name === 'logger' ? { warn() {} } : undefined)
+  ctx.llm = {
+    listProviders: () => [{ id: 'demo', name: 'Demo' }],
+    listModels: async () => [{ id: 'fast-model', name: 'fast-model' }],
+    resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+  }
+  hostApply(ctx, undefined)
+  const service = provided[NAMESPACE]
+
   await service.save({
     autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
     compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
-    whitelist: '# 暂不启用白名单\n',
+    whitelist: '',
+    toolWhitelist: '',
   })
+
+  // 旧的 whitelist / toolWhitelist / reasoningEffort 都被整节替换掉，不做字段级合并。
   assert.deepEqual(written.at(-1), {
     autoReview: { provider: 'demo', model: 'fast-model' },
     compact: { provider: 'demo', model: 'fast-model' },
@@ -293,6 +326,31 @@ test('客户端描述符与宿主 MANIFEST 完全一致', async () => {
       assert.equal(parameter.codec.mode, 'strict')
       assert.equal(typeof parameter.codec.create().parse, 'function')
     }
+  }
+
+  // 宿主与客户端的类型符号必须一致（strict codec 以 typeSymbol 对齐）。
+  const symbolsOf = (invocations) =>
+    Object.fromEntries(
+      invocations
+        .filter((invocation) => (invocation.parameters ?? []).length > 0)
+        .map((invocation) => [invocation.id, invocation.parameters[0].codec.typeSymbol]),
+    )
+  assert.deepEqual(symbolsOf(contribution.descriptors), symbolsOf(MANIFEST.invocations))
+
+  // SavePayload 两侧都必须真正接受完整载荷、拒绝缺失或类型错误的 toolWhitelist。
+  const hostSave = MANIFEST.invocations.find((invocation) => invocation.method === 'save').parameters[0].codec.create()
+  const clientSave = contribution.descriptors.find((descriptor) => descriptor.method === 'save').parameters[0].codec.create()
+  const validPayload = {
+    autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high' },
+    compact: { provider: 'demo', model: 'fast-model', reasoningEffort: '' },
+    whitelist: '- cmd: git',
+    toolWhitelist: 'read\nglob',
+  }
+  assert.deepEqual(hostSave.parse(validPayload), validPayload)
+  assert.deepEqual(clientSave.parse(validPayload), validPayload)
+  for (const codec of [hostSave, clientSave]) {
+    assert.throws(() => codec.parse({ ...validPayload, toolWhitelist: undefined }), /toolWhitelist 必须是字符串/)
+    assert.throws(() => codec.parse({ ...validPayload, toolWhitelist: ['read'] }), /toolWhitelist 必须是字符串/)
   }
 
   assert.deepEqual(

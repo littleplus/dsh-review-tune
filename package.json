@@ -1,9 +1,24 @@
 {
   "name": "dsh-review-tune",
-  "version": "0.3.0",
-  "description": "Choose the model and reasoning effort used by DSH Auto review and /compact, plus a structured whitelist with pipeline and redirection checks that skips review when every sub-command matches.",
+  "version": "0.3.1",
+  "description": "Choose the model and reasoning effort used by DSH Auto review and /compact, plus exact tool-name and structured command whitelists that skip review when a call matches.",
   "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/littleplus/dsh-review-tune.git"
+  },
+  "homepage": "https://github.com/littleplus/dsh-review-tune#readme",
+  "bugs": {
+    "url": "https://github.com/littleplus/dsh-review-tune/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "review",
+    "whitelist"
+  ],
   "dependencies": {
     "yaml": "^2.7.0"
   },

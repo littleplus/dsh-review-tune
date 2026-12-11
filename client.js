@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'Review tune',
       title: 'Review & compaction model',
-      subtitle: 'Pick the model and reasoning effort used by Auto review and /compact. The whitelist skips review for shell commands whose every segment matches a structured YAML rule.',
+      subtitle: 'Pick the model and reasoning effort used by Auto review and /compact. The whitelists skip review for tools listed by name, or for shell commands whose every segment matches a structured YAML rule.',
       refresh: 'Refresh',
       loading: 'Loading…',
       loadFailed: 'Could not read the current settings.',
@@ -52,6 +52,10 @@ window.__ModuleLoader__.load({
       model: 'Model',
       effort: 'Reasoning effort',
       effortDefault: 'Default',
+      toolWhitelist: 'Tool whitelist (one tool name per line)',
+      toolWhitelistHint: 'Exact, case-sensitive tool names. A listed tool skips the review request entirely, without checking its arguments — e.g. read, glob, grep. Known shell tools (pwsh, bash, …) cannot be listed here; use the command rules below for them.',
+      toolWhitelistWarn: 'Listing a name grants every call, argument, path and target under it. In the DSH Auto preset (danger-full-access), review is the final risk authorization: a synthesized allow never reaches the approval prompt, so do not assume a sandbox or human check remains. A different tool registered under the same name inherits the grant. Only list tools you would allow for every reachable target; a tool being read-only does not make every read low risk.',
+      toolWhitelistPlaceholder: ['read', 'glob', 'grep'].join('\n'),
       whitelist: 'Command whitelist (YAML rules)',
       whitelistHint: 'A YAML array of structured rules. Each rule may use cmd, sub, shell, env, flags and args. Flags, arguments and environment variables may appear in any order, but everything present in the command must be a strict subset of what the rule allows. Single-line pwsh/bash commands are split on && , || , ; and | (plus POSIX |&) — every segment needs its own matching rule. Only redirections that never write a file pass through (e.g. 2>&1, POSIX /dev/null, PowerShell bare $null); file-write redirections, input redirection, variable expansion, command substitution, blocks and multi-line commands always go to review.',
       whitelistWarn: 'Matching commands skip the review request entirely. Everything after the review — approval policy, sandbox, other plugins — still applies. Shell tools the plugin does not recognise and legacy regex entries never match.',
@@ -84,7 +88,7 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: '审查与压缩模型',
       title: '审查与压缩模型',
-      subtitle: '为 Auto review 与 /compact 指定模型和思考强度。白名单命中的 shell 命令会跳过评审请求：YAML 结构体规则逐段匹配，每一段都要各自命中。',
+      subtitle: '为 Auto review 与 /compact 指定模型和思考强度。按工具名列出的调用，或逐段命中 YAML 结构体规则的 shell 命令，会跳过评审请求。',
       refresh: '刷新',
       loading: '加载中…',
       loadFailed: '读取当前设置失败。',
@@ -102,6 +106,10 @@ window.__ModuleLoader__.load({
       model: '模型',
       effort: '思考强度',
       effortDefault: '默认',
+      toolWhitelist: '工具白名单（每行一个工具名）',
+      toolWhitelistHint: '按工具名精确匹配（区分大小写）。命中的工具调用会跳过评审请求，不检查参数，例如 read、glob、grep。已知 shell 工具（pwsh、bash 等）不能写在这里，请用下面的命令规则。',
+      toolWhitelistWarn: '按名放行会授予该名字下所有调用、参数、路径与目标。DSH Auto 预设是 danger-full-access，评审就是最终风险授权：合成 allow 不会进入审批询问，不要假设还有沙箱或人工复核兜底。同名工具被替换后会继承这条授权。只添加在所有可达目标下都愿意免审的工具；只读不等于低风险。',
+      toolWhitelistPlaceholder: ['read', 'glob', 'grep'].join('\n'),
       whitelist: '命令白名单（YAML 规则）',
       whitelistHint: 'YAML 结构体规则数组，每条规则可写 cmd、sub、shell、env、flags、args。选项、位置参数与环境变量顺序不限，但命令里出现的每一项都必须是规则允许集合的严格子集。单行 pwsh/bash 命令会按 && 、|| 、; 、| 拆分（POSIX 另含 |&），每一段都要各自命中。仅放行不写文件的重定向（如 2>&1、POSIX /dev/null、PowerShell 未加引号的裸 $null）；写文件重定向、输入重定向、变量展开、命令替换、括号块与多行命令一律走评审。',
       whitelistWarn: '命中的命令会完全跳过评审请求；评审之后的流程（审批策略、沙箱、其它插件）仍然生效。插件不认识的 shell 工具与旧版纯正则条目永远不会命中。',
@@ -204,10 +212,12 @@ window.__ModuleLoader__.load({
               source: 'json',
               codec: objectPayload('SavePayload', (value) => {
                 if (typeof value.whitelist !== 'string') throw new TypeError('whitelist 必须是字符串')
+                if (typeof value.toolWhitelist !== 'string') throw new TypeError('toolWhitelist 必须是字符串')
                 return {
                   autoReview: target(value.autoReview, 'autoReview'),
                   compact: target(value.compact, 'compact'),
                   whitelist: value.whitelist,
+                  toolWhitelist: value.toolWhitelist,
                 }
               }),
             },
@@ -254,6 +264,7 @@ window.__ModuleLoader__.load({
 .RT_label { font-size:11px; color:var(--dsw-alias-label-secondary); }
 .RT_select, .RT_area { width:100%; box-sizing:border-box; border:1px solid var(--dsw-alias-border-l1); border-radius:8px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); padding:6px 8px; font-size:12px; font-family:inherit; }
 .RT_area { min-height:180px; resize:vertical; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height:1.6; }
+.RT_areaSmall { min-height:84px; }
 .RT_fieldHint { font-size:11px; color:var(--dsw-alias-label-secondary); margin:6px 0 0; }
 .RT_snippet { white-space:pre; overflow:auto; border:1px solid var(--dsw-alias-border-l1); border-radius:8px; padding:10px; background:var(--dsw-alias-bg-base); font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:11px; margin:8px 0 0; }
 .RT_footer { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:16px; }
@@ -323,6 +334,7 @@ window.__ModuleLoader__.load({
         autoReview: build(snap.config.autoReview, snap.effective),
         compact: build(snap.config.compact, snap.effective),
         whitelist: snap.config.autoReview?.whitelistYaml ?? '',
+        toolWhitelist: (snap.config.autoReview?.toolWhitelist ?? []).join('\n'),
       }
     }
 
@@ -422,6 +434,7 @@ window.__ModuleLoader__.load({
               reasoningEffort: form.compact.effort,
             },
             whitelist: form.whitelist,
+            toolWhitelist: form.toolWhitelist,
           })
           setNotice(t('saved'))
           await load()
@@ -516,17 +529,36 @@ window.__ModuleLoader__.load({
           ),
           key === 'autoReview'
             ? h(
-                'div',
-                { className: 'RT_field' },
-                h('p', { className: 'RT_fieldHint' }, t('whitelistHint')),
-                h('textarea', {
-                  className: 'RT_area',
-                  value: form.whitelist,
-                  placeholder: t('whitelistPlaceholder'),
-                  spellCheck: false,
-                  onChange: (event) => setForm((prev) => ({ ...prev, whitelist: event.target.value })),
-                }),
-                h('p', { className: 'RT_fieldHint' }, t('whitelistWarn')),
+                React.Fragment,
+                null,
+                h(
+                  'div',
+                  { className: 'RT_field' },
+                  h('span', { className: 'RT_label' }, t('toolWhitelist')),
+                  h('p', { className: 'RT_fieldHint' }, t('toolWhitelistHint')),
+                  h('textarea', {
+                    className: 'RT_area RT_areaSmall',
+                    value: form.toolWhitelist,
+                    placeholder: t('toolWhitelistPlaceholder'),
+                    spellCheck: false,
+                    onChange: (event) => setForm((prev) => ({ ...prev, toolWhitelist: event.target.value })),
+                  }),
+                  h('p', { className: 'RT_fieldHint' }, t('toolWhitelistWarn')),
+                ),
+                h(
+                  'div',
+                  { className: 'RT_field' },
+                  h('span', { className: 'RT_label' }, t('whitelist')),
+                  h('p', { className: 'RT_fieldHint' }, t('whitelistHint')),
+                  h('textarea', {
+                    className: 'RT_area',
+                    value: form.whitelist,
+                    placeholder: t('whitelistPlaceholder'),
+                    spellCheck: false,
+                    onChange: (event) => setForm((prev) => ({ ...prev, whitelist: event.target.value })),
+                  }),
+                  h('p', { className: 'RT_fieldHint' }, t('whitelistWarn')),
+                ),
               )
             : null,
         )

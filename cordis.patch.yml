@@ -25,6 +25,10 @@
 #             args:
 #               allow:
 #                 - './...'
+#         toolWhitelist:                   # 精确工具名数组（每项一个名字）
+#           - read
+#           - glob
+#           - grep
 #       compact:
 #         provider: <provider>
 #         model: <model>

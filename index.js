@@ -2,12 +2,12 @@
  * dsh-review-tune —— 宿主半区。
  *
  * 目标：让用户配置 DSH 两个内置辅助调用使用的模型与思考强度，并给 auto review
- * 加一份 shell 命令白名单。
+ * 加工具名白名单与 shell 命令白名单。
  *
  * 三件事：
  * 1. `lib/config.js` 把 Loader 行上的 config 归一化成只读快照（错误项按「未配置」处理）；
  * 2. `lib/override.js` 在 `llm/stream` 上改写 `purpose: 'auto-review' | 'compaction'`
- *    的请求，命中白名单时合成 allow 评审结果；
+ *    的请求，命中工具名或命令白名单时合成 allow 评审结果；
  * 3. `lib/panel-service.js` 暴露左侧栏面板的 Remote 服务，写入走宿主的 configEditor。
  *
  * 为什么只注入 `llm`：改写与白名单都只依赖 LLM 运行时；面板相关的

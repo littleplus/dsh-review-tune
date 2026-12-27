@@ -103,10 +103,8 @@ test('白名单命中时合成 low+allow，且不发模型请求', async () => {
   const runtime = fakeRuntime()
   const config = {
     autoReview: {
-      provider: 'demo',
-      model: 'fast-model',
-      reasoningEffort: 'high',
       whitelist: rulesOf([{ cmd: 'git', sub: 'status', flags: { '--short': true } }]),
+      toolWhitelist: [],
     },
     compact: null,
   }
@@ -128,9 +126,6 @@ test('工具名白名单命中时合成 low+allow，且不发模型请求', asyn
   const runtime = fakeRuntime()
   const config = {
     autoReview: {
-      provider: 'demo',
-      model: 'fast-model',
-      reasoningEffort: 'high',
       whitelist: [],
       toolWhitelist: ['read', 'glob'],
     },
@@ -146,32 +141,29 @@ test('工具名白名单命中时合成 low+allow，且不发模型请求', asyn
   assert.equal(runtime.calls.length, 0)
 })
 
-test('工具名未命中时照常改写路由并评审', async () => {
+test('autoReview 白名单未命中时原样放行，不改写审查模型路由', async () => {
   const runtime = fakeRuntime(['high'])
   const config = {
     autoReview: {
-      provider: 'demo',
-      model: 'fast-model',
-      reasoningEffort: 'high',
-      whitelist: [],
+      whitelist: rulesOf([{ cmd: 'git', sub: 'status' }]),
       toolWhitelist: ['read'],
     },
     compact: null,
   }
-  await collect(listenerFor(config).call(runtime, toolRequest('write', { file_path: 'a', content: 'x' }), () => downstream()))
+  const options = toolRequest('write', { file_path: 'a', content: 'x' })
+  const chunks = await collect(listenerFor(config).call(runtime, options, () => downstream()))
 
-  assert.equal(runtime.calls.length, 1)
-  assert.equal(runtime.calls[0].provider, 'demo')
-  assert.equal(runtime.calls[0].model, 'fast-model')
+  assert.equal(chunks[0].marker, 'next')
+  assert.equal(runtime.calls.length, 0)
+  assert.equal(options.provider, 'demo')
+  assert.equal(options.model, 'mini')
+  assert.equal(options.reasoningEffort, undefined)
 })
 
 test('工具名白名单与命令白名单同时配置时各管各的', async () => {
   const runtime = fakeRuntime(['high'])
   const config = {
     autoReview: {
-      provider: 'demo',
-      model: 'fast-model',
-      reasoningEffort: 'high',
       whitelist: rulesOf([{ cmd: 'git', sub: 'status' }]),
       toolWhitelist: ['read'],
     },
@@ -187,23 +179,39 @@ test('工具名白名单与命令白名单同时配置时各管各的', async ()
   const commandAllowed = await collect(listener.call(runtime, reviewRequest('git status'), () => downstream()))
   assert.equal(commandAllowed[1].block.text, '{"risk":"low","decision":"allow"}')
 
-  // 两层都没命中：正常评审（一次改写请求）。
-  await collect(listener.call(runtime, reviewRequest('git push'), () => downstream()))
-  assert.equal(runtime.calls.length, 1)
+  // 两层都没命中：原样交给下游评审，不产生模型改写。
+  const chunks = await collect(listener.call(runtime, reviewRequest('git push'), () => downstream()))
+  assert.equal(chunks[0].marker, 'next')
+  assert.equal(runtime.calls.length, 0)
+})
+
+test('冻结的请求对象（模拟准备好的调用）命中白名单时也能合成 allow', async () => {
+  const runtime = fakeRuntime()
+  const config = {
+    autoReview: {
+      whitelist: rulesOf([{ cmd: 'git', sub: 'status' }]),
+      toolWhitelist: [],
+    },
+    compact: null,
+  }
+  const options = reviewRequest('git status')
+  Object.freeze(options)
+  Object.freeze(options.messages)
+  const chunks = await collect(listenerFor(config).call(runtime, options, () => downstream()))
+  assert.equal(chunks[1].block.text, '{"risk":"low","decision":"allow"}')
+  assert.equal(runtime.calls.length, 0)
 })
 
 test('复合命令与管道每段都命中白名单时合成 allow，不发模型请求', async () => {
   const runtime = fakeRuntime()
   const config = {
     autoReview: {
-      provider: 'demo',
-      model: 'fast-model',
-      reasoningEffort: 'high',
       whitelist: rulesOf([
         { cmd: 'cd', args: { min: 1, max: 1, allow: '/^[^;&|<>]+$/' } },
         { cmd: 'go', sub: 'build', args: { min: 1, max: 1, allow: './...' } },
         { cmd: 'Select-Object', shell: 'powershell', flags: { '-First': '/^\\d+$/' } },
       ]),
+      toolWhitelist: [],
     },
     compact: null,
   }
@@ -219,76 +227,73 @@ test('写文件重定向或有一段未命中时照常评审', async () => {
   const runtime = fakeRuntime(['high'])
   const config = {
     autoReview: {
-      provider: 'demo',
-      model: 'fast-model',
-      reasoningEffort: 'high',
       whitelist: rulesOf([
         { cmd: 'cd', args: { min: 1, max: 1, allow: '/^[^;&|<>]+$/' } },
         { cmd: 'go', sub: 'build', args: { min: 1, max: 1, allow: './...' } },
       ]),
+      toolWhitelist: [],
     },
     compact: null,
   }
-  await collect(
+  const chunks1 = await collect(
     listenerFor(config).call(runtime, reviewRequest('cd E:\\Project\\x && go build ./... > out.log'), () => downstream()),
   )
-  await collect(
+  const chunks2 = await collect(
     listenerFor(config).call(runtime, reviewRequest('cd E:\\Project\\x && go build ./... && npm publish'), () => downstream()),
   )
-
-  assert.equal(runtime.calls.length, 2)
+  assert.equal(chunks1[0].marker, 'next')
+  assert.equal(chunks2[0].marker, 'next')
+  assert.equal(runtime.calls.length, 0)
 })
 
-test('白名单未命中时改写路由并保留其它字段', async () => {
-  const runtime = fakeRuntime(['high', 'low'])
+test('compact 请求仍被改写，并保留其它字段', async () => {
+  const runtime = fakeRuntime(['medium'])
   const config = {
-    autoReview: {
-      provider: 'demo',
-      model: 'fast-model',
-      reasoningEffort: 'high',
-      whitelist: rulesOf([{ cmd: 'git', sub: 'status' }]),
-    },
-    compact: null,
+    autoReview: null,
+    compact: { provider: 'demo', model: 'other-model', reasoningEffort: 'medium' },
   }
-  const options = reviewRequest('rm -rf build')
-  const listener = listenerFor(config)
-  await collect(listener.call(runtime, options, () => downstream()))
+  const options = { purpose: 'compaction', provider: 'demo', model: 'mini', messages: [], maxTokens: 8000, temperature: 0, sessionId: 's1' }
+  await collect(listenerFor(config).call(runtime, options, () => downstream()))
 
   assert.equal(runtime.calls.length, 1)
   const sent = runtime.calls[0]
   assert.equal(sent.provider, 'demo')
-  assert.equal(sent.model, 'fast-model')
-  assert.equal(sent.reasoningEffort, 'high')
+  assert.equal(sent.model, 'other-model')
+  assert.equal(sent.reasoningEffort, 'medium')
+  assert.equal(sent.maxTokens, 8000)
   assert.equal(sent.temperature, 0)
-  assert.equal(sent.purpose, 'auto-review')
+  assert.equal(sent.sessionId, 's1')
+  assert.equal(sent.purpose, 'compaction')
   assert.equal(sent.messages, options.messages)
   // 原请求对象不被修改。
   assert.equal(options.model, 'mini')
 })
 
-test('模型不支持配置的档位时丢弃档位并警告', async () => {
+test('compact 配置的档位不被模型支持时丢弃档位并警告', async () => {
   const warnings = []
   const runtime = fakeRuntime([])
   const config = {
-    autoReview: { provider: 'demo', model: 'mini', reasoningEffort: 'max', whitelist: [] },
-    compact: null,
+    autoReview: null,
+    compact: { provider: 'demo', model: 'other-model', reasoningEffort: 'max' },
   }
   const listener = listenerFor(config, (message) => warnings.push(message))
-  await collect(listener.call(runtime, reviewRequest('ls'), () => downstream()))
+  await collect(listener.call(runtime, { purpose: 'compaction', provider: 'demo', model: 'mini', messages: [] }, () => downstream()))
 
+  assert.equal(runtime.calls.length, 1)
+  assert.equal(runtime.calls[0].model, 'other-model')
   assert.equal(runtime.calls[0].reasoningEffort, undefined)
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /不支持思考强度 max/)
 })
 
-test('改写结果再次进入监听器时不会递归', async () => {
+test('compact 改写结果再次进入监听器时不会递归', async () => {
   const runtime = fakeRuntime(['high'])
   const config = {
-    autoReview: { provider: 'demo', model: 'fast-model', reasoningEffort: 'high', whitelist: [] },
-    compact: null,
+    autoReview: null,
+    compact: { provider: 'demo', model: 'other-model', reasoningEffort: 'high' },
   }
   const listener = listenerFor(config)
-  await collect(listener.call(runtime, reviewRequest('ls'), () => downstream()))
+  await collect(listener.call(runtime, { purpose: 'compaction', provider: 'demo', model: 'mini', messages: [] }, () => downstream()))
   const rewritten = runtime.calls[0]
 
   const chunks = await collect(listener.call(runtime, rewritten, () => downstream()))
@@ -296,30 +301,16 @@ test('改写结果再次进入监听器时不会递归', async () => {
   assert.equal(runtime.calls.length, 1)
 })
 
-test('路由已经一致时直接放行，不做无意义改写', async () => {
+test('compact 路由已经一致时直接放行，不做无意义改写', async () => {
   const runtime = fakeRuntime(['high'])
   const config = {
-    autoReview: { provider: 'demo', model: 'mini', reasoningEffort: 'high', whitelist: [] },
-    compact: null,
+    autoReview: null,
+    compact: { provider: 'demo', model: 'mini', reasoningEffort: 'high' },
   }
-  const options = reviewRequest('ls', { reasoningEffort: 'high' })
+  const options = { purpose: 'compaction', provider: 'demo', model: 'mini', reasoningEffort: 'high', messages: [] }
   const chunks = await collect(listenerFor(config).call(runtime, options, () => downstream()))
   assert.equal(chunks[0].marker, 'next')
   assert.equal(runtime.calls.length, 0)
-})
-
-test('compact 请求同样被改写', async () => {
-  const runtime = fakeRuntime(['medium'])
-  const config = {
-    autoReview: null,
-    compact: { provider: 'demo', model: 'other-model', reasoningEffort: 'medium', whitelist: [] },
-  }
-  const options = { purpose: 'compaction', provider: 'demo', model: 'mini', messages: [], maxTokens: 8000 }
-  await collect(listenerFor(config).call(runtime, options, () => downstream()))
-
-  assert.equal(runtime.calls[0].model, 'other-model')
-  assert.equal(runtime.calls[0].reasoningEffort, 'medium')
-  assert.equal(runtime.calls[0].maxTokens, 8000)
 })
 
 test('没有配置时原样放行', async () => {

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "审查与压缩模型",
-    "description": "为 Auto review 与 /compact 指定模型和思考强度，并可用两份白名单让命中的调用跳过评审请求：按精确工具名的工具白名单，以及支持管道切分与重定向拦截的结构体命令白名单（YAML 规则：cmd / sub / shell / env / flags / args）。"
+    "title": "审查白名单与压缩模型",
+    "description": "为 Auto review 提供两份白名单，让命中的调用跳过评审请求：按精确工具名的工具白名单，以及支持管道切分与重定向拦截的结构体命令白名单（YAML 规则：cmd / sub / shell / env / flags / args）；同时为 /compact 指定模型和思考强度。自动审查的模型与思考强度由 DSH 官方辅助模型设置管理。"
   }
 }

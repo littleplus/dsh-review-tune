@@ -5,10 +5,7 @@
 #
 #   - id: review-tune
 #     config:
-#       autoReview:
-#         provider: <provider>
-#         model: <model>
-#         reasoningEffort: high
+#       autoReview:                       # 只保留白名单；审查模型由 DSH 官方辅助模型设置管理
 #         whitelist:                     # 结构体规则数组（面板里写 YAML）
 #           - cmd: [cd, Set-Location]
 #             args:

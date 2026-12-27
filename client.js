@@ -1,12 +1,12 @@
 /**
- * dsh-review-tune —— 浏览器半区（普通 ES 模块，由宿主模块表加载）。
+ * dsh-review-tune —— 浏览器半区（由宿主模块表加载的客户端注册脚本）。
  *
  * 三件事：
  * 1. 在左侧栏注册一个入口（`sidebar.panellist`）；
- * 2. 在中央主区注册同名 key 的整页（`main`）——两个用途的模型/思考强度 + 白名单；
+ * 2. 在中央主区注册同名 key 的整页（`main`）——自动审查的工具/命令白名单 + 压缩模型/思考强度；
  * 3. 所有写入都交给宿主 configEditor（经本包 Remote 服务），本文件从不直接碰 YAML。
  *
- * 数据全部走本包自己的 Remote 命名空间（`remote.review-tune`）：
+ * 数据全部走本包自己的 Remote 命名空间（服务键 `remote:review-tune`）：
  * - `state()`   读快照；
  * - `efforts()` 查某模型支持的思考强度档位；
  * - `save()`    校验并写回配置；
@@ -32,20 +32,20 @@ window.__ModuleLoader__.load({
 
     // ── 字典 ────────────────────────────────────────────────────────────────
     const en = {
-      nav: 'Review tune',
-      title: 'Review & compaction model',
-      subtitle: 'Pick the model and reasoning effort used by Auto review and /compact. The whitelists skip review for tools listed by name, or for shell commands whose every segment matches a structured YAML rule.',
+      nav: 'Review whitelist & compaction',
+      title: 'Review whitelists & compaction model',
+      subtitle: 'Skip Auto review for whitelisted tool names or shell commands, and pick the model and reasoning effort used by /compact. The Auto review model is configured in DSH official Auxiliary models settings.',
       refresh: 'Refresh',
       loading: 'Loading…',
       loadFailed: 'Could not read the current settings.',
       saveFailed: 'Could not save.',
       saved: 'Saved. The change applies immediately.',
-      resetDone: 'Configuration removed; DSH defaults apply again.',
+      resetDone: 'Whitelists and compaction override removed; the Auto review model stays in DSH official settings.',
       save: 'Save',
       reset: 'Restore defaults',
       confirmReset: 'Click again to remove this configuration',
-      autoReview: 'Auto review',
-      autoReviewHint: 'Used once per tool call while the session runs the Auto permission preset.',
+      autoReview: 'Auto review whitelists',
+      autoReviewHint: 'Matching calls skip the review request. Review model and reasoning effort are no longer set here: use DSH official Auxiliary models settings (Auto review task, row auxiliary-model-auto-review).',
       compact: 'Compaction (/compact)',
       compactHint: 'Used when the session compacts its history.',
       provider: 'Provider',
@@ -75,31 +75,31 @@ window.__ModuleLoader__.load({
       noProviders: 'No LLM provider is registered in this profile.',
       noModels: 'This provider exposes no models.',
       errors: 'Config problems',
-      autoReviewOff: 'The Auto review plugin is not enabled in this profile. The auto review settings below have no effect until it is.',
+      autoReviewOff: 'The Auto review plugin is not enabled in this profile. The whitelists below have no effect until it is.',
       readOnlyTitle: 'Read-only: no editable config row yet',
       readOnlyBody: 'Add this row to your profile cordis.patch.yml, save it, then refresh this page. After that this page writes there directly.',
       copy: 'Copy',
       copied: 'Copied',
       effective: 'Currently effective',
-      defaultsNote: 'Sections are required together: choose a provider and a model for each.',
-      resetHint: 'Removes the review-tune config block and returns both calls to DSH defaults.',
+      defaultsNote: 'Pick a provider and model for compaction; the whitelists are optional.',
+      resetHint: 'Removes this plugin’s whitelists and compaction override. The Auto review model stays as configured in DSH official settings.',
     }
 
     const zh = {
-      nav: '审查与压缩模型',
-      title: '审查与压缩模型',
-      subtitle: '为 Auto review 与 /compact 指定模型和思考强度。按工具名列出的调用，或逐段命中 YAML 结构体规则的 shell 命令，会跳过评审请求。',
+      nav: '审查白名单与压缩',
+      title: '审查白名单与压缩模型',
+      subtitle: '按工具名或 shell 命令白名单跳过自动审查的评审请求，并为 /compact 指定模型和思考强度。自动审查的模型改由 DSH 官方辅助模型设置管理。',
       refresh: '刷新',
       loading: '加载中…',
       loadFailed: '读取当前设置失败。',
       saveFailed: '保存失败。',
       saved: '已保存，立即生效。',
-      resetDone: '配置已删除，恢复 DSH 默认行为。',
+      resetDone: '白名单与压缩覆盖已删除，恢复 DSH 默认行为；自动审查模型保持官方设置不变。',
       save: '保存',
       reset: '恢复默认',
       confirmReset: '再点一次确认删除配置',
-      autoReview: '自动审查',
-      autoReviewHint: '会话处于 Auto 权限预设时，每次工具调用前使用一次。',
+      autoReview: '自动审查白名单',
+      autoReviewHint: '命中的调用会跳过评审请求。审查模型与思考强度不再由本插件设置，请到 DSH 官方辅助模型设置中调整（自动审查任务，设置行 auxiliary-model-auto-review）。',
       compact: '压缩（/compact）',
       compactHint: '会话压缩历史时使用。',
       provider: 'Provider',
@@ -129,14 +129,14 @@ window.__ModuleLoader__.load({
       noProviders: '当前 profile 没有注册任何 LLM provider。',
       noModels: '该 provider 没有暴露模型。',
       errors: '配置问题',
-      autoReviewOff: '当前 profile 没有启用 Auto review 插件；在启用之前，下面的自动审查设置不会生效。',
+      autoReviewOff: '当前 profile 没有启用 Auto review 插件；在启用之前，下面的白名单不会生效。',
       readOnlyTitle: '只读：还没有可编辑的配置行',
       readOnlyBody: '把下面这行加进 profile 的 cordis.patch.yml，保存后刷新本页。之后本页会直接写回那里。',
       copy: '复制',
       copied: '已复制',
       effective: '当前生效',
-      defaultsNote: '两节都必填：每节都要选 provider 和 model。',
-      resetHint: '删除 review-tune 的配置块，让两个调用都回到 DSH 默认。',
+      defaultsNote: '压缩需要选择 provider 和 model；白名单可留空。',
+      resetHint: '删除本插件的白名单与压缩覆盖配置；自动审查模型保持 DSH 官方设置不变。',
     }
 
     // ── Remote 贡献 ─────────────────────────────────────────────────────────
@@ -214,7 +214,6 @@ window.__ModuleLoader__.load({
                 if (typeof value.whitelist !== 'string') throw new TypeError('whitelist 必须是字符串')
                 if (typeof value.toolWhitelist !== 'string') throw new TypeError('toolWhitelist 必须是字符串')
                 return {
-                  autoReview: target(value.autoReview, 'autoReview'),
                   compact: target(value.compact, 'compact'),
                   whitelist: value.whitelist,
                   toolWhitelist: value.toolWhitelist,
@@ -319,9 +318,9 @@ window.__ModuleLoader__.load({
       return provider?.models ?? []
     }
 
-    /** 表单初值：已存配置 → 当前生效目标 → provider 的第一个模型。 */
+    /** 表单初值：压缩用「已存配置 → 当前生效目标 → provider 的第一个模型」，白名单读已存值。 */
     function initialForm(snap) {
-      const build = (section, effective) => {
+      const buildCompact = (section, effective) => {
         const source = section ?? effective
         // 已存的 provider 可能已从 profile 移除：退回目录里的第一个 provider。
         const known = snap.providers.some((entry) => entry.id === source?.provider)
@@ -331,8 +330,7 @@ window.__ModuleLoader__.load({
         return { provider, model, effort: section?.reasoningEffort ?? effective?.reasoningEffort ?? '' }
       }
       return {
-        autoReview: build(snap.config.autoReview, snap.effective),
-        compact: build(snap.config.compact, snap.effective),
+        compact: buildCompact(snap.config.compact, snap.effective),
         whitelist: snap.config.autoReview?.whitelistYaml ?? '',
         toolWhitelist: (snap.config.autoReview?.toolWhitelist ?? []).join('\n'),
       }
@@ -353,7 +351,7 @@ window.__ModuleLoader__.load({
 
       const [snap, setSnap] = React.useState(null)
       const [form, setForm] = React.useState(null)
-      const [efforts, setEfforts] = React.useState({ autoReview: [], compact: [] })
+      const [efforts, setEfforts] = React.useState([])
       const [error, setError] = React.useState(null)
       const [notice, setNotice] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
@@ -371,30 +369,28 @@ window.__ModuleLoader__.load({
         load().catch((cause) => setError(String(cause?.message ?? cause)))
       }, [load])
 
-      // provider/model 变化时按需查询档位；两个用途各查各的。
+      // 压缩目标的 provider/model 变化时按需查询档位（自动审查模型不再由本页管理）。
       React.useEffect(() => {
         if (form === null) return
         let cancelled = false
+        const { provider, model } = form.compact
         const run = async () => {
-          for (const key of ['autoReview', 'compact']) {
-            const { provider, model } = form[key]
-            if (provider === '' || model === '') {
-              if (!cancelled) setEfforts((prev) => ({ ...prev, [key]: [] }))
-              continue
-            }
-            try {
-              const value = await call('efforts', { provider, model })
-              if (!cancelled) setEfforts((prev) => ({ ...prev, [key]: value.efforts ?? [] }))
-            } catch {
-              if (!cancelled) setEfforts((prev) => ({ ...prev, [key]: [] }))
-            }
+          if (provider === '' || model === '') {
+            if (!cancelled) setEfforts([])
+            return
+          }
+          try {
+            const value = await call('efforts', { provider, model })
+            if (!cancelled) setEfforts(value.efforts ?? [])
+          } catch {
+            if (!cancelled) setEfforts([])
           }
         }
         run()
         return () => {
           cancelled = true
         }
-      }, [call, form?.autoReview.provider, form?.autoReview.model, form?.compact.provider, form?.compact.model])
+      }, [call, form?.compact.provider, form?.compact.model])
 
       if (error !== null && snap === null) {
         return h('div', { className: 'RT_page' }, h('div', { className: 'RT_inner' }, h('p', { className: 'RT_note RT_noteError' }, `${t('loadFailed')} ${error}`)))
@@ -403,18 +399,17 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'RT_page' }, h('div', { className: 'RT_inner' }, h('p', { className: 'RT_sub' }, t('loading'))))
       }
 
-      const update = (key, patch) => setForm((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }))
+      const updateCompact = (patch) => setForm((prev) => ({ ...prev, compact: { ...prev.compact, ...patch } }))
 
-      const changeProvider = (key, provider) => {
+      const changeProvider = (provider) => {
         const models = modelsOf(snap, provider)
-        update(key, { provider, model: models[0]?.id ?? '', effort: '' })
+        updateCompact({ provider, model: models[0]?.id ?? '', effort: '' })
       }
 
-      const changeModel = (key, model) => update(key, { model, effort: '' })
+      const changeModel = (model) => updateCompact({ model, effort: '' })
 
       const canSave =
         !busy &&
-        form.autoReview.provider !== '' && form.autoReview.model !== '' &&
         form.compact.provider !== '' && form.compact.model !== ''
 
       const save = async () => {
@@ -423,11 +418,6 @@ window.__ModuleLoader__.load({
         setNotice(null)
         try {
           await call('save', {
-            autoReview: {
-              provider: form.autoReview.provider,
-              model: form.autoReview.model,
-              reasoningEffort: form.autoReview.effort,
-            },
             compact: {
               provider: form.compact.provider,
               model: form.compact.model,
@@ -475,16 +465,52 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 一节的下拉组。 */
-      const section = (key, title, hint) => {
-        const value = form[key]
+      /** 自动审查卡片：只编辑工具名白名单与命令白名单；审查模型归官方辅助模型设置。 */
+      const autoReviewCard = () =>
+        h(
+          'div',
+          { className: 'RT_card', key: 'autoReview' },
+          h('div', { className: 'RT_cardHead' }, h('span', { className: 'RT_cardTitle' }, t('autoReview'))),
+          h('p', { className: 'RT_cardHint' }, t('autoReviewHint')),
+          h(
+            'div',
+            { className: 'RT_field' },
+            h('span', { className: 'RT_label' }, t('toolWhitelist')),
+            h('p', { className: 'RT_fieldHint' }, t('toolWhitelistHint')),
+            h('textarea', {
+              className: 'RT_area RT_areaSmall',
+              value: form.toolWhitelist,
+              placeholder: t('toolWhitelistPlaceholder'),
+              spellCheck: false,
+              onChange: (event) => setForm((prev) => ({ ...prev, toolWhitelist: event.target.value })),
+            }),
+            h('p', { className: 'RT_fieldHint' }, t('toolWhitelistWarn')),
+          ),
+          h(
+            'div',
+            { className: 'RT_field' },
+            h('span', { className: 'RT_label' }, t('whitelist')),
+            h('p', { className: 'RT_fieldHint' }, t('whitelistHint')),
+            h('textarea', {
+              className: 'RT_area',
+              value: form.whitelist,
+              placeholder: t('whitelistPlaceholder'),
+              spellCheck: false,
+              onChange: (event) => setForm((prev) => ({ ...prev, whitelist: event.target.value })),
+            }),
+            h('p', { className: 'RT_fieldHint' }, t('whitelistWarn')),
+          ),
+        )
+
+      /** 压缩卡片：provider / model / 思考强度三个下拉；档位按模型按需查询。 */
+      const compactCard = () => {
+        const value = form.compact
         const models = modelsOf(snap, value.provider)
-        const list = efforts[key] ?? []
         return h(
           'div',
-          { className: 'RT_card', key },
-          h('div', { className: 'RT_cardHead' }, h('span', { className: 'RT_cardTitle' }, title)),
-          h('p', { className: 'RT_cardHint' }, hint),
+          { className: 'RT_card', key: 'compact' },
+          h('div', { className: 'RT_cardHead' }, h('span', { className: 'RT_cardTitle' }, t('compact'))),
+          h('p', { className: 'RT_cardHint' }, t('compactHint')),
           h(
             'div',
             { className: 'RT_grid' },
@@ -494,7 +520,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'RT_label' }, t('provider')),
               h(
                 'select',
-                { className: 'RT_select', value: value.provider, onChange: (event) => changeProvider(key, event.target.value) },
+                { className: 'RT_select', value: value.provider, onChange: (event) => changeProvider(event.target.value) },
                 snap.providers.map((provider) => h('option', { key: provider.id, value: provider.id }, provider.name)),
               ),
             ),
@@ -504,7 +530,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'RT_label' }, t('model')),
               h(
                 'select',
-                { className: 'RT_select', value: value.model, onChange: (event) => changeModel(key, event.target.value) },
+                { className: 'RT_select', value: value.model, onChange: (event) => changeModel(event.target.value) },
                 models.length === 0
                   ? h('option', { value: '' }, t('noModels'))
                   : models.map((model) => h('option', { key: model.id, value: model.id }, model.name)),
@@ -519,48 +545,14 @@ window.__ModuleLoader__.load({
                 {
                   className: 'RT_select',
                   value: value.effort,
-                  onChange: (event) => update(key, { effort: event.target.value }),
+                  onChange: (event) => updateCompact({ effort: event.target.value }),
                 },
-                effortOptions(list, value.effort).map((effort) =>
+                effortOptions(efforts, value.effort).map((effort) =>
                   h('option', { key: effort.id, value: effort.id }, effort.id === '' ? t('effortDefault') : effort.name ?? effort.id),
                 ),
               ),
             ),
           ),
-          key === 'autoReview'
-            ? h(
-                React.Fragment,
-                null,
-                h(
-                  'div',
-                  { className: 'RT_field' },
-                  h('span', { className: 'RT_label' }, t('toolWhitelist')),
-                  h('p', { className: 'RT_fieldHint' }, t('toolWhitelistHint')),
-                  h('textarea', {
-                    className: 'RT_area RT_areaSmall',
-                    value: form.toolWhitelist,
-                    placeholder: t('toolWhitelistPlaceholder'),
-                    spellCheck: false,
-                    onChange: (event) => setForm((prev) => ({ ...prev, toolWhitelist: event.target.value })),
-                  }),
-                  h('p', { className: 'RT_fieldHint' }, t('toolWhitelistWarn')),
-                ),
-                h(
-                  'div',
-                  { className: 'RT_field' },
-                  h('span', { className: 'RT_label' }, t('whitelist')),
-                  h('p', { className: 'RT_fieldHint' }, t('whitelistHint')),
-                  h('textarea', {
-                    className: 'RT_area',
-                    value: form.whitelist,
-                    placeholder: t('whitelistPlaceholder'),
-                    spellCheck: false,
-                    onChange: (event) => setForm((prev) => ({ ...prev, whitelist: event.target.value })),
-                  }),
-                  h('p', { className: 'RT_fieldHint' }, t('whitelistWarn')),
-                ),
-              )
-            : null,
         )
       }
 
@@ -619,8 +611,8 @@ window.__ModuleLoader__.load({
             : h(
                 React.Fragment,
                 null,
-                section('autoReview', t('autoReview'), t('autoReviewHint')),
-                section('compact', t('compact'), t('compactHint')),
+                autoReviewCard(),
+                compactCard(),
               ),
 
           h(
@@ -663,9 +655,9 @@ window.__ModuleLoader__.load({
         /** 统一的 Remote 调用：异常与 { ok:false } 都收敛成 throw。 */
         const call = async (method, ...args) => {
           await mount
-          const remote = ctx.get(`remote.${REMOTE_NS}`)
+          const remote = ctx.get(`remote:${REMOTE_NS}`)
           if (remote === null || typeof remote !== 'object' || typeof remote[method] !== 'function') {
-            throw new Error(`remote.${REMOTE_NS}.${method} is unavailable`)
+            throw new Error(`remote:${REMOTE_NS}.${method} is unavailable`)
           }
           const result = await remote[method](...args)
           if (result === null || typeof result !== 'object') throw new Error(`${method}: malformed remote result`)

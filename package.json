@@ -1,7 +1,7 @@
 {
   "name": "dsh-review-tune",
-  "version": "0.3.1",
-  "description": "Choose the model and reasoning effort used by DSH Auto review and /compact, plus exact tool-name and structured command whitelists that skip review when a call matches.",
+  "version": "0.3.2",
+  "description": "Whitelist DSH Auto review calls with exact tool names and structured command rules to skip the review request, and choose the model and reasoning effort used by /compact. Auto review model settings live in official DSH Auxiliary models.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -41,7 +41,8 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": "^0.4.0-rc.1"
   },
   "scripts": {
     "test": "node test/parse.test.mjs && node test/rule.test.mjs && node test/config.test.mjs && node test/whitelist.test.mjs && node test/override.test.mjs && node test/wiring.test.mjs"
